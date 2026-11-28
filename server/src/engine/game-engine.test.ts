@@ -4434,6 +4434,383 @@ describe("GameEngine", () => {
   });
 
   // -------------------------------------------------------------------------
+  // A game won on the turn's last play
+  // -------------------------------------------------------------------------
+  // The winning card is often the one that spends the turn's last play: a rent
+  // or debt payment lands, a steal completes a set. The turn must stay with the
+  // winner then — handing it on would draw cards for the loser in a game that
+  // is already over, and leave them a live turn to act in.
+  describe("Winning on the last play of a turn", () => {
+    function lastPlay(moneyGoal = 0) {
+      const { state, engine } = startTestGame(2);
+      expect(state.settings.movesPerTurn).toBe(3);
+      state.settings.moneyGoal = moneyGoal;
+      const player = currentPlayer(state);
+      const target = state.players.find((p) => p.id !== player.id)!;
+      // Two plays are already spent, so the next card is the turn's last.
+      state.turn!.cardsPlayed = state.settings.movesPerTurn - 1;
+      return { state, engine, player, target };
+    }
+
+    function bankCard(player: Player, id: string, value: number): void {
+      player.bank.push({ id, type: CardType.Money, value });
+    }
+
+    /** Two complete sets and half of a third, ready for one card to win. */
+    function almostThreeSets(player: Player): void {
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      player.properties.push({
+        color: PropertyColor.Utility,
+        cards: [
+          {
+            id: "u_have",
+            type: CardType.Property,
+            value: 2,
+            colors: [PropertyColor.Utility],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+    }
+
+    function giveTargetUtility(target: Player): void {
+      target.properties.push({
+        color: PropertyColor.Utility,
+        cards: [
+          {
+            id: "u_want",
+            type: CardType.Property,
+            value: 2,
+            colors: [PropertyColor.Utility],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+    }
+
+    /** What must not move once the game is over: hands and the draw pile. */
+    function snapshot(state: GameState) {
+      return {
+        hands: state.players.map((p) => p.hand.length),
+        deck: state.deck.length,
+      };
+    }
+
+    function expectWonWithTurnLeftAlone(
+      state: GameState,
+      winner: Player,
+      before: ReturnType<typeof snapshot>,
+    ): void {
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(winner.id);
+      expect(state.turn!.playerId).toBe(winner.id);
+      expect(state.currentPlayerIndex).toBe(state.players.indexOf(winner));
+      expect(snapshot(state)).toEqual(before);
+    }
+
+    it("a debt payment that reaches the money goal leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      const before = snapshot(state);
+
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a rent payment that reaches the money goal leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      bankCard(player, "have", 9);
+      bankCard(target, "owed", 1);
+      giveCompleteSet(player, PropertyColor.Brown);
+      const rent = givePlayerCard(player, makeRentWild());
+      engine.playActionCard(state, player.id, {
+        action: "rentWild",
+        cardId: rent.id,
+        color: PropertyColor.Brown,
+        targetPlayerId: target.id,
+      });
+      expect(state.turn!.pendingAction!.amount).toBe(2);
+      const before = snapshot(state);
+
+      // 1M is all the target has on the table, so it settles the 2M rent.
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a debt payment that hands over the last property of a set leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay();
+      almostThreeSets(player);
+      giveTargetUtility(target);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      const before = snapshot(state);
+
+      engine.respondPayWithCards(state, target.id, ["u_want"]);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Sly Deal that completes the third set leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay();
+      almostThreeSets(player);
+      giveTargetUtility(target);
+      const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "slyDeal",
+        cardId: sly.id,
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Force Deal that completes the third set leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay();
+      almostThreeSets(player);
+      giveTargetUtility(target);
+      player.properties.push({
+        color: PropertyColor.Red,
+        cards: [
+          {
+            id: "swap_away",
+            type: CardType.Property,
+            value: 2,
+            colors: [PropertyColor.Red],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+      const force = givePlayerCard(player, makeAction(CardType.ForceDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "forceDeal",
+        cardId: force.id,
+        myCardId: "swap_away",
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Deal Breaker that takes the third set leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay();
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      giveCompleteSet(target, PropertyColor.Green);
+      const db = givePlayerCard(player, makeAction(CardType.DealBreaker, 5));
+      engine.playActionCard(state, player.id, {
+        action: "dealBreaker",
+        cardId: db.id,
+        targetPlayerId: target.id,
+        targetSetColor: PropertyColor.Green,
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a property that completes the third set on the last play leaves the turn with the winner", () => {
+      const { state, engine, player } = lastPlay();
+      almostThreeSets(player);
+      const card = givePlayerCard(
+        player,
+        makeProperty(PropertyColor.Utility, 2),
+      );
+      // The played card leaves the hand; nobody draws to replace it.
+      const before = snapshot(state);
+      before.hands[state.players.indexOf(player)]!--;
+
+      engine.playCardToProperty(
+        state,
+        player.id,
+        card.id,
+        PropertyColor.Utility,
+      );
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a wildcard flip that completes the third set on the last play leaves the turn with the winner", () => {
+      const { state, engine, player } = lastPlay();
+      state.settings.wildcardFlipCountsAsMove = true;
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      const wild: Card = {
+        id: "flip_me",
+        type: CardType.PropertyWildcard,
+        value: 0,
+        colors: [PropertyColor.Green, PropertyColor.LightBlue],
+      };
+      player.properties.push({
+        color: PropertyColor.Green,
+        cards: ["g1", "g2"].map((id) => ({
+          id,
+          type: CardType.Property,
+          value: 2,
+          colors: [PropertyColor.Green],
+        })),
+        house: null,
+        hotel: null,
+      });
+      player.properties.push({
+        color: PropertyColor.LightBlue,
+        cards: [wild],
+        house: null,
+        hotel: null,
+      });
+      const before = snapshot(state);
+
+      engine.rearrangeProperty(state, player.id, wild.id, PropertyColor.Green);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a stolen wildcard that completes the third set on the last play leaves the turn with the winner", () => {
+      const { state, engine, player, target } = lastPlay();
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      player.properties.push({
+        color: PropertyColor.Green,
+        cards: ["g1", "g2"].map((id) => ({
+          id,
+          type: CardType.Property,
+          value: 2,
+          colors: [PropertyColor.Green],
+        })),
+        house: null,
+        hotel: null,
+      });
+      target.properties.push({
+        color: PropertyColor.LightBlue,
+        cards: [
+          {
+            id: "stolen_wild",
+            type: CardType.PropertyWildcard,
+            value: 0,
+            colors: [PropertyColor.Green, PropertyColor.LightBlue],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+      const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "slyDeal",
+        cardId: sly.id,
+        targetPlayerId: target.id,
+        targetCardId: "stolen_wild",
+      });
+      engine.respondAcceptAction(state, target.id);
+      expect(state.turn!.pendingWildcardAssignment?.cardId).toBe("stolen_wild");
+      expect(state.phase).toBe(GamePhase.Playing);
+      const before = snapshot(state);
+
+      engine.assignReceivedWildcard(
+        state,
+        player.id,
+        "stolen_wild",
+        PropertyColor.Green,
+      );
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("once the game is over the loser cannot act or take the win", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+      expect(state.winner).toBe(player.id);
+
+      // A stale or crafted PLAY_CARD_TO_BANK that would put the loser over the goal.
+      const windfall = givePlayerCard(target, makeMoney(10));
+      expect(() =>
+        engine.playCardToBank(state, target.id, windfall.id),
+      ).toThrow("Not your turn");
+
+      expect(state.winner).toBe(player.id);
+      expect(state.phase).toBe(GamePhase.Finished);
+    });
+
+    it("a payment that does not win still passes the turn on after the last play", () => {
+      const { state, engine, player, target } = lastPlay(100);
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+      expect(state.turn!.playerId).toBe(target.id);
+      expect(state.turn!.cardsPlayed).toBe(0);
+      expect(state.turn!.pendingAction).toBeNull();
+      expect(target.hand).toHaveLength(
+        targetHand + state.settings.drawCardsPerTurn,
+      );
+    });
+
+    it("a steal that does not win still passes the turn on after the last play", () => {
+      const { state, engine, player, target } = lastPlay();
+      giveTargetUtility(target);
+      const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "slyDeal",
+        cardId: sly.id,
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondAcceptAction(state, target.id);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.turn!.playerId).toBe(target.id);
+      expect(target.hand).toHaveLength(
+        targetHand + state.settings.drawCardsPerTurn,
+      );
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // Multiple decks
   // -------------------------------------------------------------------------
   describe("Multiple decks", () => {

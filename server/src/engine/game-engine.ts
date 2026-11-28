@@ -1330,8 +1330,10 @@ export class GameEngine {
     }
 
     action.respondedPlayerIds.push(payerId);
-    this.tryResolveAction(state);
+    // Settle the win before resolving: resolving can end the turn, and the
+    // turn of a finished game must stay with whoever won it.
     this.checkWin(state, source);
+    if (state.phase === GamePhase.Playing) this.tryResolveAction(state);
     state.lastActivityAt = Date.now();
   }
 
@@ -1549,6 +1551,10 @@ export class GameEngine {
       this.regroupProperties(player, currentColor);
     }
 
+    // A flip can complete the winning set; settle that before the move it
+    // costs can end the turn.
+    this.checkWin(state, player);
+
     // If setting is enabled, count this as a move (only during Play phase, not during steal/swap)
     // EXCEPTION: Moving a wildcard from the Rainbow set does not cost a move
     const turn = this.getTurn(state);
@@ -1561,7 +1567,6 @@ export class GameEngine {
       this.tryAutoEndTurn(state);
     }
 
-    this.checkWin(state, player);
     state.lastActivityAt = Date.now();
   }
 
@@ -1703,6 +1708,8 @@ export class GameEngine {
 
     // Assign the wildcard to the selected color
     this.addPropertyToPlayer(player, card, color);
+    // Settle a win before the turn below can end on this very assignment.
+    this.checkWin(state, player);
 
     // Remove this assignment
     turn.pendingWildcardAssignments.splice(assignmentIndex, 1);
@@ -1725,7 +1732,6 @@ export class GameEngine {
       this.tryAutoEndTurn(state);
     }
 
-    this.checkWin(state, player);
     state.lastActivityAt = Date.now();
   }
 
@@ -1806,6 +1812,9 @@ export class GameEngine {
   }
 
   private tryAutoEndTurn(state: GameState): void {
+    // Nobody draws for a game that is already over; the turn stays with the
+    // winner instead of passing to a player who can no longer act.
+    if (state.phase !== GamePhase.Playing) return;
     const turn = this.getTurn(state);
     if (
       turn.cardsPlayed >= state.settings.movesPerTurn &&
