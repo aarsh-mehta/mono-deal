@@ -11,7 +11,11 @@
 //   • Rent cards (a few dual-color + wild)
 //   • Card backs
 //   • States: rest / selected / disabled (sample card)
+//
+// `/test/cards?width=96|132|220` renders every card at that width instead of
+// the per-section defaults, so a face can be checked at all three sizes.
 
+import { useSearchParams } from "react-router-dom";
 import { GameCard, CardBack } from "../cards/GameCard";
 import { PropertyColor, CardType } from "../../types/game";
 import type { Card } from "../../types/game";
@@ -41,6 +45,8 @@ const PROPERTY_VALUES: Record<string, number> = {
   railroad: 2,
   utility: 2,
 };
+
+const WIDTH_OPTIONS = [96, 132, 220];
 
 let n = 0;
 const cid = () => `test-${++n}`;
@@ -178,6 +184,12 @@ function Section({
 }
 
 export function CardTestScreen() {
+  const [params, setParams] = useSearchParams();
+  const requested = Number(params.get("width"));
+  const widthOverride = WIDTH_OPTIONS.includes(requested) ? requested : null;
+  // Width for a card whose default (today's hard-coded size) is `fallback`.
+  const w = (fallback: number) => widthOverride ?? fallback;
+
   return (
     <div
       className="felt-emerald felt-surface no-text-select"
@@ -213,78 +225,105 @@ export function CardTestScreen() {
         Every card variant — eyeball check
       </p>
 
+      <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
+        {[null, ...WIDTH_OPTIONS].map((opt) => (
+          <button
+            key={opt ?? "default"}
+            type="button"
+            onClick={() => setParams(opt === null ? {} : { width: String(opt) })}
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 11,
+              padding: "4px 10px",
+              borderRadius: 6,
+              border: "1px solid rgba(245,234,208,0.4)",
+              background:
+                opt === widthOverride ? "rgba(245,234,208,0.25)" : "transparent",
+              color: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            {opt === null ? "default" : `${opt}px`}
+          </button>
+        ))}
+      </div>
+
+      {/* TASK 13: render the new design faces (CardFace, one per card kind)
+          in a Section here, at `w(CARD_DESIGN_W)`, so they can be compared
+          against the old cards below at the same width. */}
+
       <Section title="Money">
         {moneyCards.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Properties (one per color)">
         {propertyCards.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Two-color wildcards">
         {wildcards.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Two-color wildcards (large 116px)">
         {wildcards.slice(0, 3).map((c) => (
-          <GameCard key={c.id} card={c} width={116} disableHover />
+          <GameCard key={c.id} card={c} width={w(116)} disableHover />
         ))}
       </Section>
 
       <Section title="Rainbow / property wildcard">
         {rainbow.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Action cards">
         {actionCards.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Rent cards">
         {rentCards.map((c) => (
-          <GameCard key={c.id} card={c} width={96} disableHover />
+          <GameCard key={c.id} card={c} width={w(96)} disableHover />
         ))}
       </Section>
 
       <Section title="Card back">
-        <CardBack width={96} />
-        <CardBack width={116} />
-        <CardBack width={96} useSocialistTheme />
+        <CardBack width={w(96)} />
+        <CardBack width={w(116)} />
+        <CardBack width={w(96)} useSocialistTheme />
       </Section>
 
       <Section title="States (sample property)">
         <GameCard
           card={propertyCards[3]!}
-          width={96}
+          width={w(96)}
           disableHover
         />
         <GameCard
           card={propertyCards[3]!}
-          width={96}
+          width={w(96)}
           selected
           disableHover
         />
         <GameCard
           card={propertyCards[3]!}
-          width={96}
+          width={w(96)}
           disabled
           disableHover
         />
       </Section>
 
       <Section title="States (sample action)">
-        <GameCard card={actionCards[1]!} width={96} disableHover />
-        <GameCard card={actionCards[1]!} width={96} selected disableHover />
-        <GameCard card={actionCards[1]!} width={96} disabled disableHover />
+        <GameCard card={actionCards[1]!} width={w(96)} disableHover />
+        <GameCard card={actionCards[1]!} width={w(96)} selected disableHover />
+        <GameCard card={actionCards[1]!} width={w(96)} disabled disableHover />
       </Section>
     </div>
   );

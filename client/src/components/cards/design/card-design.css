@@ -1,0 +1,158 @@
+/* Card faces from docs/design/monodeal_cards.html (the "unified card system"
+   through the "money" rules of its <style> block), ported to live in the app.
+
+   Scoping scheme:
+   - the HTML's root class `.card` is `.mdc`;
+   - every other selector starts with `.mdc`, so nothing here can reach an
+     element outside a card;
+   - the HTML's kind modifiers (`prop`, `wild`, `multi`, `act`, `money`) sit on
+     the SAME element as `mdc`, exactly as `.card.prop` does in the HTML, so
+     `.prop .banner` becomes `.mdc.prop .banner`. Descendant-only rules
+     (`.banner`, `.badge`, `.circle` ...) become `.mdc .banner` etc.;
+   - the palette that the HTML keeps on :root is declared on `.mdc`, so it
+     cannot collide with the app's own tokens (--p-*, --m-*, ...).
+   Descendant rules gain one class of specificity (the root and `.mdc .cap`
+   gain none), so which of two rules wins is the same as in the HTML.
+
+   The root is laid out at CARD_DESIGN_W x CARD_DESIGN_H (220 x 370 px, see
+   constants.ts); callers scale it with a CSS transform. Page chrome from the
+   HTML (body, header, nav, table, section, .tools, print rules) is not ported. */
+
+/* ---------- design tokens (the HTML's :root, scoped to the card) ---------- */
+.mdc{
+  --brown:#8b4a2b; --lblue:#aee1f7; --pink:#d6338f; --orange:#f5921e; --red:#e8202a;
+  --yellow:#f6e817; --green:#22a85a; --dblue:#1e6fc0; --rail:#111; --util:#c9e4c5;
+  --ink:#1a1a2e; --card:#f3f6fa; --line:#2b2b5a;
+  --font: "Helvetica Neue", Arial, sans-serif;
+}
+
+/* What the HTML gets from its page (`*{box-sizing:border-box}` and browser
+   defaults on <body>): the card inherits text properties from wherever it is
+   mounted, so pin the ones the rules below rely on. */
+.mdc,.mdc *,.mdc *::before,.mdc *::after{box-sizing:border-box}
+.mdc{font-size:16px;line-height:normal;font-weight:400;font-style:normal;letter-spacing:normal;text-align:left;text-transform:none}
+
+/* ---------- unified card system ---------- */
+.mdc{--W:220px;--H:370px;position:relative;width:var(--W);height:var(--H);border-radius:16px;background:var(--edge,#fff);border:1.5px solid #9aa3b2;box-shadow:0 2px 6px #0003;overflow:hidden;flex:none;color:#1b1b2b;font-family:"Futura","Century Gothic","Trebuchet MS",var(--font)}
+.mdc .cap{position:absolute;bottom:13px;left:0;right:0;text-align:center;font-size:7px;color:#666;z-index:2}
+.mdc .mm{font-weight:700;white-space:nowrap}
+.mdc .mm small{font-size:.58em;margin-left:1px}
+.mdc .ico{display:inline-block;width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.12em}
+.mdc .badge{position:absolute;width:44px;height:44px;border-radius:50%;background:#fff;border:1.5px solid #2b2b5a;display:flex;align-items:center;justify-content:center;font-size:17px;z-index:4}
+.mdc .badge.tl{top:14px;left:14px}
+.mdc .badge.br{bottom:14px;right:14px}
+.mdc .badge.red{border:2.5px solid #d33}
+
+/* fanned rent icon */
+.mdc .fan{position:relative;width:40px;height:42px;flex:none}
+.mdc .fan i{position:absolute;right:3px;bottom:2px;width:26px;height:32px;border:1.5px solid #222;border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;font:700 14px var(--font);font-style:normal;transform-origin:100% 100%;overflow:hidden}
+.mdc .fan i::before{content:"";position:absolute;top:0;left:0;right:0;height:8px;background:var(--c)}
+.mdc .fan i b{margin-top:6px}
+
+/* ---- property ---- */
+.mdc.prop{--edge:#fff}
+.mdc.prop .inner{position:absolute;inset:10px;border:1px solid #2b2b5a;border-radius:7px}
+.mdc .banner{position:absolute;top:30px;left:24px;right:24px;height:62px;display:flex;align-items:center;justify-content:center;text-align:center;gap:6px;border:1px solid #0004;font-weight:800;line-height:1.1;letter-spacing:.01em;padding:0 40px;font-size:13px}
+.mdc.prop .banner.long{font-size:10.5px;padding:0 36px}
+.mdc .banner .ico{font-size:20px}
+.mdc.prop .badge.tl{top:20px;left:18px}
+.mdc .rentbox{position:absolute;top:132px;left:24px;right:22px}
+.mdc .hd{display:flex;justify-content:space-between;align-items:flex-end;font-size:9px;color:#35477a;margin-bottom:6px;line-height:1.2;font-family:var(--font)}
+.mdc .hd b{font-size:22px;color:#1b1b2b;letter-spacing:.04em;font-weight:500}
+.mdc .row{display:flex;align-items:center;gap:6px;height:46px;font-size:18px}
+.mdc .row .lead{flex:1;border-bottom:1.5px dotted #556;height:1px;transform:translateY(6px)}
+.mdc .row .full{font-size:11px;font-weight:800;letter-spacing:.01em;white-space:nowrap}
+.mdc .rail-rows .row{height:42px}
+
+/* ---- wild: one shared rent table, B-colour half printed upside-down ---- */
+.mdc.wild{--edge:#fff}
+.mdc.wild .banner{left:24px;right:24px;height:64px;flex-direction:column;gap:2px;padding:0 4px}
+.mdc.wild .banner span{white-space:nowrap;text-align:center}
+.mdc.wild .banner.top{top:26px}
+.mdc.wild .banner.bot{bottom:26px;top:auto;transform:rotate(180deg)}
+.mdc.wild .banner .t1{font-size:11px;font-weight:800;display:flex;align-items:center;gap:4px;letter-spacing:.03em}
+.mdc.wild .banner .t2{font-size:22px;font-weight:800;line-height:1}
+.mdc.wild .banner .t3{font-size:8.5px;font-weight:600;opacity:.85}
+.mdc.wild .badge{width:46px;height:46px;font-size:18px}
+.mdc.wild .badge.tl{top:14px;left:10px}
+.mdc.wild .badge.br{bottom:14px;right:10px}
+/* `display:block` is not in the HTML: Tailwind generates a `.table{display:table}`
+   utility, which would otherwise shrink-wrap this box inside the app. */
+.mdc.wild .table{display:block;position:absolute;top:104px;left:16px;right:16px;font-family:var(--font)}
+.mdc.wild .rt{font-size:17px;font-weight:500;letter-spacing:.04em;text-align:right;height:22px;padding-right:6px}
+.mdc.wild .rt.inv{transform:rotate(180deg);text-align:right;margin-top:2px}
+.mdc.wild .wrow{display:grid;grid-template-columns:1fr 1fr;height:28px;align-items:center}
+.mdc.wild .cell{display:flex;align-items:center;gap:2px;font-size:10.5px;min-width:0;overflow:hidden}
+.mdc.wild .cell .mm small{font-size:.55em}
+.mdc.wild .cell.l{transform:rotate(180deg);padding-right:1px}
+.mdc.wild .cell.r{padding-left:1px}
+.mdc.wild .cell .lead{flex:1;border-bottom:1.5px dotted #556;height:1px;transform:translateY(4px);min-width:4px}
+.mdc.wild .cell .full{font-size:6px;font-weight:800;white-space:nowrap}
+.mdc.wild .fan{width:24px;height:28px;margin:0}
+.mdc.wild .fan i{width:17px;height:21px;font-size:9px;right:1px}
+.mdc.wild .fan i::before{height:6px}
+.mdc.wild .fan i b{margin-top:5px}
+
+.mdc.multi{--edge:#fff}
+.mdc.multi .stack{position:absolute;top:22px;left:20px;right:20px}
+.mdc.multi .rainbow{display:flex;height:24px;gap:1px;background:#111;padding:1px;border:1px solid #111}
+.mdc.multi .rainbow i{flex:1}
+.mdc.multi .ttl{margin:3px 0;border:2px solid #111;outline:1px solid #111;outline-offset:2px;background:#fff;text-align:center;font-weight:800;font-size:12.5px;padding:6px 0;letter-spacing:0;white-space:nowrap}
+.mdc.multi .hat{position:absolute;top:122px;left:0;right:0;display:flex;justify-content:center;font-size:120px;color:#1b1b2b}
+.mdc.multi p{position:absolute;bottom:36px;left:22px;right:22px;font-size:12px;text-align:center;margin:0;line-height:1.35;font-family:var(--font)}
+.mdc.multi .inner{position:absolute;inset:10px;border:1px solid #2b2b5a;border-radius:7px}
+
+/* ---- action / rent / money: coloured panel on a pale edge ---- */
+.mdc.act,.mdc.money{--edge:#fff}
+.mdc .frame{position:absolute;inset:9px;background:var(--bg);border:1.5px solid #222;border-radius:5px}
+.mdc .frame::before{content:"";position:absolute;inset:3px;border:8px solid transparent;border-image:repeating-linear-gradient(90deg,#2a2a2a 0 1.5px,transparent 1.5px 3.5px) 8;opacity:.5}
+.mdc .frame::after{content:"";position:absolute;inset:13px;border:1.5px solid #222;border-radius:2px}
+.mdc.act .title{position:absolute;top:46px;left:0;right:0;text-align:center;font-weight:800;font-size:14px;letter-spacing:.02em;z-index:2}
+.mdc .circle{position:absolute;top:78px;left:35px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#f4f6fc,#d6dcee);border:4px solid #111;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;z-index:2}
+.mdc .circle b{font-size:20px;line-height:1.02;font-weight:800;text-transform:uppercase;position:relative;z-index:1}
+.mdc .circle .ico{font-size:30px;margin-bottom:4px;position:relative;z-index:1}
+.mdc .circle svg.big{width:84px;height:68px;margin-bottom:2px}
+.mdc .circle .passgo{display:flex;flex-direction:column;align-items:center;line-height:1}
+.mdc .circle .passgo small{font-size:19px;font-weight:800}
+.mdc .circle .passgo em{font-style:normal;font-size:36px;font-weight:800;border:3px solid #111;padding:0 6px;margin:2px 0 4px;line-height:1.05}
+.mdc .circle .passgo svg{width:64px;height:14px}
+.mdc .circle.split{background:linear-gradient(180deg,var(--a) 0 50%,var(--b) 50% 100%)}
+.mdc .circle.split b,.mdc .circle.all b{font-size:30px;font-weight:900}
+.mdc .circle.split::after,.mdc .circle.all::after{content:"";position:absolute;inset:20px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#f4f6fc,#d6dcee);z-index:0}
+.mdc .circle.all{background:conic-gradient(from 20deg,#111 0 9%,#cde 9% 18%,#8b4a2b 18% 27%,#aee1f7 27% 36%,#d6338f 36% 45%,#f5921e 45% 54%,#e8202a 54% 63%,#f6e817 63% 72%,#22a85a 72% 81%,#1e6fc0 81% 90%,#111 90% 100%)}
+.mdc.act .desc{position:absolute;top:236px;left:34px;right:34px;text-align:center;font-size:11px;line-height:1.3;z-index:2;font-family:var(--font);color:#222}
+.mdc.act .desc em{display:block;font-style:normal;font-size:9px;margin-top:3px}
+.mdc.act .badge,.mdc.money .badge{z-index:4}
+.mdc.money .circle{top:100px;left:34px;width:152px;height:152px;font-size:54px;flex-direction:row;background:#ffffff30;border:2px solid #111;box-shadow:0 0 0 4px #ffffff30 inset}
+.mdc.money .circle .mm{font-size:1em;font-weight:800}
+
+/* ---------- mini variant ----------
+   Set as `data-mini` on the root when the card renders narrower than
+   MINI_WIDTH (132 px). The root is still laid out at 220 x 370 and scaled
+   down (132 px is a 0.6 scale, 96 px is 0.44), so the sizes below are
+   design-space px: on-screen size = value * scale. Goal: the banner name
+   reads at about 8 px on screen (8 / 0.44 = 18 px would be exact at the
+   96 px hand size; 16 px gives 7 px there and 8.7 px at 120 px, and is the
+   widest that still fits the longest names), and the value badge stays
+   legible. What cannot be read at that size is dropped instead. Banner and
+   badge boxes keep their position and size, so stacked cards still reveal
+   the banner (design y 30-92) the same way. */
+.mdc[data-mini] .cap,
+.mdc[data-mini].act .desc em,
+.mdc[data-mini] .rentbox,
+.mdc[data-mini].wild .table,
+.mdc[data-mini].wild .banner .t3{display:none}
+
+.mdc[data-mini] .badge{font-size:20px}
+.mdc[data-mini].wild .badge{font-size:21px}
+/* badge sits closer to the corner so it clears the banner text */
+.mdc[data-mini].prop .badge.tl{top:14px;left:14px}
+
+.mdc[data-mini] .banner{font-size:16px}
+.mdc[data-mini].prop .banner{padding:0 6px 0 34px}
+.mdc[data-mini].prop .banner.long{font-size:14px;padding:0 6px 0 34px}
+.mdc[data-mini] .banner .ico{font-size:18px;flex:none}
+.mdc[data-mini].wild .banner .t1{font-size:15px}
+.mdc[data-mini].wild .banner .t2{font-size:26px}
+.mdc[data-mini].multi .ttl{font-size:14px}
+.mdc[data-mini].act .desc{font-size:13px}
