@@ -3792,6 +3792,71 @@ describe("GameEngine", () => {
           };
         },
       ],
+      // The message comes off the wire, so the payload can be missing fields.
+      // A missing card id must not match a set that simply has no house.
+      [
+        "a missing card id",
+        ({ player }) => {
+          placeCompleteSet(player, PropertyColor.Red);
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            cardId: undefined as unknown as string,
+            to: toSet(PropertyColor.Green),
+            message: "Card is not a house or hotel on your table",
+          };
+        },
+      ],
+      [
+        "a card id that is not a string",
+        ({ player }) => {
+          placeCompleteSet(player, PropertyColor.Red, { house: true });
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            cardId: 42 as unknown as string,
+            to: toSet(PropertyColor.Green),
+            message: "Card is not a house or hotel on your table",
+          };
+        },
+      ],
+      [
+        "a missing destination",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: undefined as unknown as BuildingDestination,
+            message: "Invalid destination",
+          };
+        },
+      ],
+      [
+        "a null destination",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: null as unknown as BuildingDestination,
+            message: "Invalid destination",
+          };
+        },
+      ],
+      [
+        "a destination that is not an object",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: "bank" as unknown as BuildingDestination,
+            message: "Invalid destination",
+          };
+        },
+      ],
     ];
 
     it.each(rejections)(

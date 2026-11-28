@@ -1588,6 +1588,13 @@ export class GameEngine {
     if (turn.pendingAction || turn.phase === TurnPhase.ActionPending) {
       throw new Error("Must resolve pending action first");
     }
+    // Both arrive off the wire. An undefined id would match the first set with
+    // no house (`undefined === undefined`), and an undefined `to` would throw
+    // a raw TypeError, so refuse them before anything is touched or paid for.
+    if (typeof cardId !== "string") {
+      throw new Error("Card is not a house or hotel on your table");
+    }
+    if (!to || typeof to !== "object") throw new Error("Invalid destination");
     const countsAsMove = state.settings.wildcardFlipCountsAsMove;
     if (countsAsMove) this.assertCanPlay(state);
 
