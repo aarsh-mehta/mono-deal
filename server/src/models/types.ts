@@ -50,6 +50,8 @@ export interface GameSettings {
   drawCardsPerTurn: number;
   /** Bank total that wins the game outright. 0 turns the objective off. */
   moneyGoal: number;
+  /** Full 106-card decks dealt into one pile. */
+  deckCount: number;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   requireHouseBeforeHotel: true,
   drawCardsPerTurn: 2,
   moneyGoal: 0,
+  deckCount: 1,
 };
 
 /** What a player has banked. Properties and cards in hand do not count. */
@@ -89,7 +92,8 @@ export function sanitizeSettings(input: unknown): Partial<GameSettings> {
     | "movesPerTurn"
     | "setsToWin"
     | "drawCardsPerTurn"
-    | "moneyGoal";
+    | "moneyGoal"
+    | "deckCount";
   type BooleanKey =
     | "allowDuplicateSets"
     | "wildcardFlipCountsAsMove"
@@ -117,6 +121,7 @@ export function sanitizeSettings(input: unknown): Partial<GameSettings> {
   if (out.moneyGoal !== undefined && out.moneyGoal > 0 && out.moneyGoal < 10) {
     out.moneyGoal = 10;
   }
+  int("deckCount", 1, 4);
   bool("allowDuplicateSets");
   bool("wildcardFlipCountsAsMove");
   bool("requireHouseBeforeHotel");

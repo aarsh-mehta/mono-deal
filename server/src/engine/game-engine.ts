@@ -296,7 +296,7 @@ export class GameEngine {
       throw new Error(`Need at least ${MIN_PLAYERS} players`);
     }
 
-    state.deck = shuffleDeck(createDeck());
+    state.deck = shuffleDeck(createDeck(state.settings.deckCount ?? 1));
     state.phase = GamePhase.Playing;
 
     for (const player of state.players) {
@@ -312,7 +312,7 @@ export class GameEngine {
     // Remember the winner to make them go first
     const previousWinner = state.winner;
 
-    state.deck = shuffleDeck(createDeck());
+    state.deck = shuffleDeck(createDeck(state.settings.deckCount ?? 1));
     state.discardPile = [];
 
     // Set the starting player to the previous winner

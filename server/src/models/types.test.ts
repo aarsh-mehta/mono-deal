@@ -43,6 +43,37 @@ describe("sanitizeSettings moneyGoal", () => {
   });
 });
 
+describe("sanitizeSettings deckCount", () => {
+  it("clamps a huge count to 4", () => {
+    expect(sanitizeSettings({ deckCount: 99 }).deckCount).toBe(4);
+  });
+
+  it("clamps zero and negatives to 1", () => {
+    expect(sanitizeSettings({ deckCount: 0 }).deckCount).toBe(1);
+    expect(sanitizeSettings({ deckCount: -3 }).deckCount).toBe(1);
+  });
+
+  it("rounds a fractional count", () => {
+    expect(sanitizeSettings({ deckCount: 2.6 }).deckCount).toBe(3);
+  });
+
+  it("keeps values inside 1-4", () => {
+    for (const n of [1, 2, 3, 4]) {
+      expect(sanitizeSettings({ deckCount: n }).deckCount).toBe(n);
+    }
+  });
+
+  it("leaves the key absent for a non-numeric count", () => {
+    expect("deckCount" in sanitizeSettings({ deckCount: "2" })).toBe(false);
+    expect("deckCount" in sanitizeSettings({ deckCount: NaN })).toBe(false);
+    expect("deckCount" in sanitizeSettings({})).toBe(false);
+  });
+
+  it("defaults to one deck", () => {
+    expect(DEFAULT_SETTINGS.deckCount).toBe(1);
+  });
+});
+
 describe("bankTotal", () => {
   const money = (id: string, value: number): Card => ({
     id,

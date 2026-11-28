@@ -58,10 +58,9 @@ function rentWild(count: number): Card[] {
   }));
 }
 
-export function createDeck(): Card[] {
-  nextId = 0;
-
-  const cards: Card[] = [
+/** One official 106-card deck. Ids keep counting up from wherever `nextId` is. */
+function buildDeck(): Card[] {
+  return [
     // Money cards (20)
     ...money(1, 6),
     ...money(2, 5),
@@ -113,7 +112,17 @@ export function createDeck(): Card[] {
     ...rentDual(PropertyColor.Railroad, PropertyColor.Utility, 2),
     ...rentWild(3),
   ];
+}
 
+/**
+ * `copies` full decks stacked into one unshuffled pile. Ids restart once per
+ * call and keep counting across copies, so every card in the result is unique.
+ */
+export function createDeck(copies = 1): Card[] {
+  nextId = 0;
+
+  const cards: Card[] = [];
+  for (let i = 0; i < copies; i++) cards.push(...buildDeck());
   return cards;
 }
 

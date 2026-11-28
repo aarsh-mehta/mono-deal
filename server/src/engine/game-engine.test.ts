@@ -3803,6 +3803,88 @@ describe("GameEngine", () => {
   });
 
   // -------------------------------------------------------------------------
+  // Multiple decks
+  // -------------------------------------------------------------------------
+  describe("Multiple decks", () => {
+    function allCards(state: GameState): Card[] {
+      return [
+        ...state.deck,
+        ...state.discardPile,
+        ...state.players.flatMap((p) => p.hand),
+      ];
+    }
+
+    it("defaults to a single 106-card deck", () => {
+      const { state } = startTestGame(2);
+      expect(state.settings.deckCount).toBe(1);
+      expect(allCards(state)).toHaveLength(106);
+    });
+
+    it("startGame with deckCount 2 deals from 212 uniquely identified cards", () => {
+      const { state, engine } = createTestGame(2);
+      state.settings.deckCount = 2;
+      engine.startGame(state);
+
+      const cards = allCards(state);
+      expect(cards).toHaveLength(212);
+      expect(new Set(cards.map((c) => c.id)).size).toBe(212);
+    });
+
+    it("rematchGame honors deckCount", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.deckCount = 3;
+      engine.rematchGame(state);
+
+      const cards = allCards(state);
+      expect(cards).toHaveLength(318);
+      expect(new Set(cards.map((c) => c.id)).size).toBe(318);
+    });
+
+    it("rematchGame falls back to one deck when the setting is missing", () => {
+      const { state, engine } = startTestGame(2);
+      // A game restored from an older snapshot may carry no deckCount.
+      delete (state.settings as Partial<typeof state.settings>).deckCount;
+      engine.rematchGame(state);
+
+      expect(allCards(state)).toHaveLength(106);
+    });
+
+    for (const deckCount of [1, 4]) {
+      it(`reshuffles the discard pile into an empty draw pile (deckCount ${deckCount})`, () => {
+        const { state, engine, players } = createTestGame(2);
+        state.settings.deckCount = deckCount;
+        engine.startGame(state);
+
+        const mover = currentPlayer(state);
+        const next = players.find((p) => p.id !== mover.id)!;
+        const handBefore = next.hand.map((c) => c.id);
+
+        const discarded: Card[] = ["d1", "d2", "d3"].map((id) => ({
+          id,
+          type: CardType.Money,
+          value: 1,
+        }));
+        state.deck = [];
+        state.discardPile = [...discarded];
+
+        engine.endTurn(state, mover.id);
+
+        expect(state.turn!.playerId).toBe(next.id);
+        const drawn = next.hand.filter((c) => !handBefore.includes(c.id));
+        expect(drawn).toHaveLength(state.settings.drawCardsPerTurn);
+        for (const card of drawn) {
+          expect(discarded.map((c) => c.id)).toContain(card.id);
+        }
+        expect(state.discardPile).toHaveLength(0);
+        // The one discard nobody drew is what is left to draw next.
+        expect(state.deck).toHaveLength(
+          discarded.length - state.settings.drawCardsPerTurn,
+        );
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
   // 23. Double The Rent edge cases
   // -------------------------------------------------------------------------
   describe("Double The Rent edge cases", () => {
