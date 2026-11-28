@@ -3,6 +3,9 @@ import type { ServerMessage } from "../types/game";
 
 type MessageHandler = (message: ServerMessage) => void;
 
+/** How long a socket gets to answer a re-join before it is written off. */
+const PROBE_TIMEOUT_MS = 4000;
+
 export function useWebSocket(
   onMessage: MessageHandler,
   onOpen?: () => void,
@@ -18,9 +21,17 @@ export function useWebSocket(
   }, [onOpen]);
 
   const connectRef = useRef<() => void>(() => {});
+  // When the last message arrived (performance.now()). A socket that has
+  // stopped delivering looks exactly like one that is merely quiet, so this is
+  // what the foreground probe below measures against.
+  const lastMessageAtRef = useRef(0);
 
   const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    // A socket still connecting counts: this can be called while the 2 s
+    // reconnect timer is pending, and a second socket would then be opened
+    // beside the first.
+    const state = wsRef.current?.readyState;
+    if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
@@ -30,6 +41,7 @@ export function useWebSocket(
     };
 
     ws.onmessage = (event) => {
+      lastMessageAtRef.current = performance.now();
       try {
         const msg = JSON.parse(event.data) as ServerMessage;
         handlersRef.current(msg);
@@ -65,6 +77,62 @@ export function useWebSocket(
       wsRef.current?.close();
     };
   }, []);
+
+  // Coming back to the app is when a socket that died while we were away has
+  // to be noticed. A phone that slept or a network that changed leaves it
+  // looking open with nothing arriving, and no `close` fires for that, so the
+  // table would sit on stale state until the player refreshed.
+  useEffect(() => {
+    let probe: ReturnType<typeof setTimeout> | undefined;
+    const stopProbe = () => {
+      clearTimeout(probe);
+      probe = undefined;
+    };
+
+    const resync = () => {
+      // One probe at a time; a newer event restarts it.
+      stopProbe();
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        connect();
+        return;
+      }
+      // Nobody is looking, and the next visibilitychange resyncs anyway.
+      if (document.visibilityState !== "visible") return;
+
+      // The same re-join a fresh connection sends: the server answers it with
+      // the current state, which also makes it the question "is anyone there?".
+      onOpenRef.current?.();
+      const probedAt = performance.now();
+      probe = setTimeout(() => {
+        probe = undefined;
+        // Anything received since then proves the socket delivers. The socket
+        // may also have been replaced already, and that one is not ours to drop.
+        if (lastMessageAtRef.current > probedAt || wsRef.current !== ws) return;
+        // Dead. Closing it is not enough: the close handshake needs the other
+        // end's reply, and the browser waits a minute for one that never comes
+        // before it fires `onclose`, so waiting for that would leave the table
+        // stale for just as long. Cut the socket loose and reconnect now.
+        ws.onopen = ws.onmessage = ws.onclose = null;
+        ws.close();
+        wsRef.current = null;
+        connect();
+      }, PROBE_TIMEOUT_MS);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") resync();
+      else stopProbe();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", resync);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", resync);
+      stopProbe();
+    };
+  }, [connect]);
 
   return { connect, send, disconnect };
 }
