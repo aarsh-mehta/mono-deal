@@ -1,5 +1,10 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import type { Card, ClientGameState, PropertyColor } from "../../types/game";
+import type {
+  BuildingDestination,
+  Card,
+  ClientGameState,
+  PropertyColor,
+} from "../../types/game";
 import {
   GamePhase,
   TurnPhase,
@@ -56,6 +61,8 @@ interface GameTableProps {
     toColor: PropertyColor,
     createNewSet?: boolean,
   ) => void;
+  /** Move a house/hotel stack to another complete set or to the bank. */
+  onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
   onAssignReceivedWildcard?: (cardId: string, color: PropertyColor) => void;
   onEndTurn: () => void;
   onDiscardCards: (cardIds: string[]) => void;
@@ -89,6 +96,7 @@ export function GameTable({
   onPlayToProperty,
   onPlayAction,
   onRearrangeProperty,
+  onMoveBuilding,
   onAssignReceivedWildcard,
   onEndTurn,
   onDiscardCards,
@@ -569,6 +577,7 @@ export function GameTable({
           onRainbowDrop={(card) => setRainbowDropData({ card })}
           onWildcardClick={handleWildcardClick}
           onRearrangeProperty={onRearrangeProperty}
+          onMoveBuilding={onMoveBuilding}
           setDraggingCard={setDraggingCard}
           bottomBar={bottomBar}
         />
@@ -586,6 +595,7 @@ export function GameTable({
             onRainbowDrop={(card) => setRainbowDropData({ card })}
             onWildcardClick={handleWildcardClick}
             onRearrangeProperty={onRearrangeProperty}
+            onMoveBuilding={onMoveBuilding}
             onCardClick={handleHandCardTap}
             onPlayAction={handlePlayAction}
             onEndTurn={handleEndTurn}

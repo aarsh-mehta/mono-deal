@@ -18,6 +18,9 @@ import { useI18n } from "../../i18n";
 
 const DRAG_THRESHOLD = 8; // px of movement before drag activates
 
+const isBuildingCard = (card: Card) =>
+  card.type === CardType.House || card.type === CardType.Hotel;
+
 interface PropertySetDisplayProps {
   set: PropertySet;
   onWildcardClick?: (card: Card, currentColor: PropertyColor) => void;
@@ -36,6 +39,9 @@ interface PropertySetDisplayProps {
     sourceColor: PropertyColor,
     targetSpec: TouchDropSpec,
   ) => void;
+  /** Fired when the user drags a house or hotel to a drop zone. The set it
+   *  sits on is the source; the server moves the whole stack. */
+  onBuildingDrop?: (card: Card, target: TouchDropSpec) => void;
   /** Fired when wildcard drag starts/ends, so parent can set draggingCard. */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
 }
@@ -55,6 +61,7 @@ export function PropertySetDisplay({
   cardWidth = 88,
   dropTarget = null,
   onWildcardDrop,
+  onBuildingDrop,
   onDragActiveChange,
 }: PropertySetDisplayProps) {
   const { t } = useI18n();
@@ -106,7 +113,7 @@ export function PropertySetDisplay({
       ? completeShadow
       : restShadow;
 
-  // ── Pointer-based wildcard drag ───────────────────────────────
+  // ── Pointer-based wildcard / house / hotel drag ───────────────
   // Works on both mouse and touch via unified PointerEvent API.
   // Uses elementsFromPoint + [data-touch-drop] for zone detection,
   // the same system that DragPeekHand (hand cards) uses.
@@ -239,19 +246,21 @@ export function PropertySetDisplay({
 
       if (s.isDragging) {
         const zone = findDropZoneAt(e.clientX, e.clientY);
-        if (zone && onWildcardDrop) {
-          onWildcardDrop(s.card, set.color, zone.spec);
+        if (zone) {
+          if (isBuildingCard(s.card)) onBuildingDrop?.(s.card, zone.spec);
+          else onWildcardDrop?.(s.card, set.color, zone.spec);
         }
         cleanupDrag();
       } else {
-        // Short tap (no drag) → fire click handler for flip dialog
+        // Short tap (no drag) → fire click handler for flip dialog.
+        // Buildings have no tap action, only drag.
         cleanupDrag();
-        if (onWildcardClick) {
+        if (!isBuildingCard(s.card) && onWildcardClick) {
           onWildcardClick(s.card, set.color);
         }
       }
     },
-    [set.color, onWildcardDrop, onWildcardClick, cleanupDrag],
+    [set.color, onWildcardDrop, onBuildingDrop, onWildcardClick, cleanupDrag],
   );
 
   const handlePointerCancel = useCallback(() => {
@@ -340,7 +349,9 @@ export function PropertySetDisplay({
           {allCards.map((card, i) => {
             const tilt = (i % 2 === 0 ? -1 : 1) * 0.5;
             const isDraggable =
-              isYou && isCurrentTurn && card.type === CardType.PropertyWildcard;
+              isYou &&
+              isCurrentTurn &&
+              (card.type === CardType.PropertyWildcard || isBuildingCard(card));
             return (
               <motion.div
                 key={card.id ?? i}
@@ -371,10 +382,11 @@ export function PropertySetDisplay({
                   top: i * overlap,
                   cursor: isDraggable ? "grab" : "default",
                   // Prevent browser gestures (scroll, back-swipe) while
-                  // dragging a wildcard — required for pointer capture.
+                  // dragging a wildcard or building — required for pointer
+                  // capture.
                   touchAction: isDraggable ? "none" : undefined,
                 }}
-                // Pointer-based drag for wildcards (mouse + touch)
+                // Pointer-based drag for wildcards and buildings (mouse + touch)
                 onPointerDown={
                   isDraggable
                     ? (e) =>

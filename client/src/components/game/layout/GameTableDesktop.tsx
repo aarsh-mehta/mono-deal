@@ -5,6 +5,7 @@
 
 import { useRef } from "react";
 import type {
+  BuildingDestination,
   ClientGameState,
   Card,
   PropertyColor,
@@ -39,6 +40,7 @@ interface GameTableDesktopProps {
     toColor: PropertyColor,
     createNewSet?: boolean,
   ) => void;
+  onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
   setDraggingCard: (card: Card | null) => void;
   /** Bottom-bar (turn pill, end turn, hand). Already handles hand interactions. */
   bottomBar: React.ReactNode;
@@ -54,6 +56,7 @@ export function GameTableDesktop({
   onRainbowDrop,
   onWildcardClick,
   onRearrangeProperty,
+  onMoveBuilding,
   setDraggingCard,
   bottomBar,
 }: GameTableDesktopProps) {
@@ -405,6 +408,7 @@ export function GameTableDesktop({
             onRainbowDrop={onRainbowDrop}
             onWildcardClick={onWildcardClick}
             onRearrangeProperty={onRearrangeProperty}
+            onMoveBuilding={onMoveBuilding}
             setDraggingCard={setDraggingCard}
             setToast={setToast}
             bottomBar={bottomBar}
@@ -438,6 +442,7 @@ interface YourTableGridProps {
     toColor: PropertyColor,
     createNewSet?: boolean,
   ) => void;
+  onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
   setDraggingCard: (card: Card | null) => void;
   setToast: (msg: string) => void;
   bottomBar: React.ReactNode;
@@ -454,6 +459,7 @@ function YourTableGrid({
   onRainbowDrop: _onRainbowDrop,
   onWildcardClick,
   onRearrangeProperty,
+  onMoveBuilding,
   setDraggingCard,
   setToast,
   bottomBar,
@@ -505,6 +511,7 @@ function YourTableGrid({
           draggingCard={draggingCard}
           onWildcardClick={onWildcardClick}
           onRearrangeProperty={onRearrangeProperty}
+          onMoveBuilding={onMoveBuilding}
           onDragActiveChange={boardHandlers.onDragActiveChange}
         />
       </div>

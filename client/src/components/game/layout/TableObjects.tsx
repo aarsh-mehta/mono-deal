@@ -417,6 +417,8 @@ export interface PropertySetsRowProps {
     sourceColor: PropertyColor,
     targetSpec: TouchDropSpec,
   ) => void;
+  /** Fired when a house/hotel is pointer-dragged onto a drop zone. */
+  onBuildingDrop?: (card: Card, targetSpec: TouchDropSpec) => void;
   /** Fired when wildcard drag starts/ends (for parent to track draggingCard). */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
 }
@@ -452,6 +454,7 @@ export function PropertySetsRow({
   useSocialistTheme = false,
   onWildcardClick,
   onWildcardDrop,
+  onBuildingDrop,
   onDragActiveChange,
   wrap = false,
   touchDropEnabled = false,
@@ -545,6 +548,7 @@ export function PropertySetsRow({
             useSocialistTheme={useSocialistTheme}
             onWildcardClick={onWildcardClick}
             onWildcardDrop={onWildcardDrop}
+            onBuildingDrop={onBuildingDrop}
             onDragActiveChange={onDragActiveChange}
             cardWidth={cardWidth}
           />

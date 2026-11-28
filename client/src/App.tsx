@@ -713,6 +713,12 @@ function AppMain() {
                     payload: { cardId, toColor, createNewSet },
                   });
                 }}
+                onMoveBuilding={(cardId, to) => {
+                  send({
+                    type: "MOVE_BUILDING",
+                    payload: { cardId, to },
+                  });
+                }}
                 onAssignReceivedWildcard={(cardId, color) => {
                   send({
                     type: "ASSIGN_RECEIVED_WILDCARD",

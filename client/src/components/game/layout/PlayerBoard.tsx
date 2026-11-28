@@ -8,6 +8,7 @@
 
 import { useCallback } from "react";
 import type {
+  BuildingDestination,
   ClientPlayer,
   Card,
   PropertyColor,
@@ -30,6 +31,8 @@ interface PlayerBoardProps {
     toColor: PropertyColor,
     createNewSet?: boolean,
   ) => void;
+  /** Move a house/hotel stack to another complete set or to the bank. */
+  onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
   /** Fired when wildcard drag starts/ends (for parent to track draggingCard). */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
   /** When true, sets render at the compact (smaller) scale. */
@@ -47,6 +50,7 @@ export function PlayerBoard({
   draggingCard,
   onWildcardClick,
   onRearrangeProperty,
+  onMoveBuilding,
   onDragActiveChange,
   compact = false,
   wrap = false,
@@ -73,6 +77,26 @@ export function PlayerBoard({
     [onRearrangeProperty],
   );
 
+  // ── Pointer-based house/hotel moves ─────────────────────────────
+  // A dragged building lands on another set (move it there) or on the
+  // bank. The server decides whether the move is legal (and moves a
+  // hotel together with its house), so we only translate the drop zone.
+  const handleBuildingDrop = useCallback(
+    (card: Card, targetSpec: TouchDropSpec) => {
+      if (!onMoveBuilding) return;
+      if (targetSpec.kind === "set") {
+        onMoveBuilding(card.id, {
+          kind: "set",
+          color: targetSpec.color as PropertyColor,
+        });
+      } else if (targetSpec.kind === "bank") {
+        onMoveBuilding(card.id, { kind: "bank" });
+      }
+      // "new-set" is ignored: a building can't start a set of its own.
+    },
+    [onMoveBuilding],
+  );
+
   return (
     <div>
       <PropertySetsRow
@@ -86,6 +110,7 @@ export function PlayerBoard({
         useSocialistTheme={useSocialistTheme}
         onWildcardClick={onWildcardClick}
         onWildcardDrop={handleWildcardDrop}
+        onBuildingDrop={handleBuildingDrop}
         onDragActiveChange={onDragActiveChange}
         touchDropEnabled={canDropProp || canDropBank}
         // Show the "+ NEW" drop slot only while a drag is in flight

@@ -178,6 +178,11 @@ export interface PropertySet {
   hotel: Card | null;
 }
 
+/** Where a house/hotel stack can go: another complete set, or the bank. */
+export type BuildingDestination =
+  | { kind: "set"; color: PropertyColor }
+  | { kind: "bank" };
+
 export interface ClientPlayer {
   id: string;
   name: string;

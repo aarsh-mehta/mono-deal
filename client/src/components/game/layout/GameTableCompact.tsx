@@ -10,6 +10,7 @@
 
 import { useRef } from "react";
 import type {
+  BuildingDestination,
   ClientGameState,
   Card,
   PropertyColor,
@@ -51,6 +52,7 @@ interface GameTableCompactProps {
     toColor: PropertyColor,
     createNewSet?: boolean,
   ) => void;
+  onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
   onCardClick: (card: Card) => void;
   onPlayAction: (payload: Record<string, unknown>) => void;
   onEndTurn: () => void;
@@ -74,6 +76,7 @@ export function GameTableCompact({
   onRainbowDrop: _onRainbowDrop,
   onWildcardClick,
   onRearrangeProperty,
+  onMoveBuilding,
   onCardClick,
   onPlayAction,
   onEndTurn,
@@ -369,6 +372,7 @@ export function GameTableCompact({
                 compact
                 onWildcardClick={onWildcardClick}
                 onRearrangeProperty={onRearrangeProperty}
+                onMoveBuilding={onMoveBuilding}
                 onDragActiveChange={boardHandlers!.onDragActiveChange}
               />
             </div>
