@@ -1,4 +1,4 @@
-import { useRef, useCallback, useState } from "react";
+import { memo, useRef, useCallback, useState } from "react";
 import {
   CardType,
   PropertyColor,
@@ -51,8 +51,11 @@ interface PropertySetDisplayProps {
  * A stacked "house" of property cards in one color, mirroring the design's
  * skeuomorphic stack: cards overlap so each card's color banner peeks out
  * from underneath the one above it. Progress badge sits on top.
+ *
+ * Memoised: when a drag starts the whole table re-renders, and every set
+ * would rebuild all its cards for nothing. Callers pass stable callbacks.
  */
-export function PropertySetDisplay({
+export const PropertySetDisplay = memo(function PropertySetDisplay({
   set,
   onWildcardClick,
   isYou,
@@ -439,4 +442,4 @@ export function PropertySetDisplay({
       </div>
     </div>
   );
-}
+});
