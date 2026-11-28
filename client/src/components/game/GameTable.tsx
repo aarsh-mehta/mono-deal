@@ -92,9 +92,9 @@ interface GameTableProps {
 // scaled down to fit (ZoomToFit) instead of squeezing the opponent's table
 // into a sliver. Tuned with scripts/e2e/layout-check.cjs.
 const TABLE_MIN_W = 1024;
-const TABLE_MIN_H = 890;
+const TABLE_MIN_H = 960;
 const COMPACT_MIN_W = 360;
-const COMPACT_MIN_H = 886;
+const COMPACT_MIN_H = 997;
 
 export function GameTable({
   gameState,

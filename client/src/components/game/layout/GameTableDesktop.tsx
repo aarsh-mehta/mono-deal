@@ -90,9 +90,9 @@ export function GameTableDesktop({
   const OPP_RAIL_TOP = TOP_BAR_HEIGHT + 8; // 64
   const CENTER_TOP = OPP_RAIL_TOP + OPP_RAIL_HEIGHT + 16; // 158
   // Gold platter needs room for: crest+caption row (~32) + 8 gap + your-sets
-  // row (260 at scale 1.0) AND/OR the hand (218 fan height + 36 turn info).
-  // ~440 keeps the hand from clipping while letting sets reach scale=1.0.
-  const BOTTOM_RESERVE = 440;
+  // row (up to 344: a set with house and hotel) AND/OR the hand (239 fan
+  // height + turn info). 464 keeps the hand from clipping.
+  const BOTTOM_RESERVE = 464;
 
   return (
     <>
@@ -278,7 +278,6 @@ export function GameTableDesktop({
               <CardStack
                 depth={Math.min(5, Math.max(2, Math.round(deckCount / 18)))}
                 width={72}
-                height={98}
                 faceDown
               />
               <div
@@ -311,7 +310,6 @@ export function GameTableDesktop({
               <CardStack
                 depth={Math.min(3, Math.max(1, Math.round(discardCount / 2)))}
                 width={72}
-                height={98}
               >
                 {topDiscard ? (
                   <GameCard card={topDiscard} width={72} disableHover />
@@ -493,7 +491,8 @@ function YourTableGrid({
         ref={setsColRef}
         style={{
           minWidth: 0,
-          maxHeight: 320,
+          // A 5-card stack (set + house + hotel) with its chip and padding.
+          maxHeight: 344,
           overflowX: "auto",
           overflowY: "hidden",
           alignSelf: "stretch",
