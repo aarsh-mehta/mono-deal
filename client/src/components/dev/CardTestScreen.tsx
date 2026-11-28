@@ -17,6 +17,8 @@
 
 import { useSearchParams } from "react-router-dom";
 import { GameCard, CardBack } from "../cards/GameCard";
+import { CardFace } from "../cards/design/CardFace";
+import { CARD_ASPECT, CARD_DESIGN_W } from "../cards/design/constants";
 import { PropertyColor, CardType } from "../../types/game";
 import type { Card } from "../../types/game";
 
@@ -145,6 +147,77 @@ const rentCards = [
   rentWildCard(),
 ];
 
+// Cards for the new design faces, with the real deck's values (server
+// engine/deck.ts) so each face can be checked against
+// docs/design/monodeal_cards.html.
+const designWild = (
+  colors: PropertyColor[],
+  value: number,
+): Card => ({ id: cid(), type: CardType.PropertyWildcard, value, colors });
+const designCards: { card: Card; orientation?: "top" | "bottom" }[] = [
+  ...moneyCards,
+  ...propertyCards,
+  {
+    id: cid(),
+    type: CardType.Property,
+    value: 2,
+    name: "Electric Company",
+    colors: [PropertyColor.Utility],
+  },
+  designWild([PropertyColor.LightBlue, PropertyColor.Brown], 1),
+  designWild([PropertyColor.Red, PropertyColor.Yellow], 3),
+  designWild([PropertyColor.LightBlue, PropertyColor.Railroad], 4),
+  designWild([PropertyColor.Utility, PropertyColor.Railroad], 2),
+  designWild([PropertyColor.DarkBlue, PropertyColor.Green], 4),
+  designWild([PropertyColor.Pink, PropertyColor.Orange], 2),
+  designWild([PropertyColor.Green, PropertyColor.Railroad], 4),
+  designWild(rainbowColors, 0),
+  ...actionCards,
+  ...rentCards,
+]
+  .map((card) => ({ card }))
+  .concat([
+    // Filed under its second colour: Brown on top.
+    {
+      card: designWild([PropertyColor.LightBlue, PropertyColor.Brown], 1),
+      orientation: "bottom",
+    },
+  ] as { card: Card; orientation?: "top" | "bottom" }[]);
+
+/** A design face scaled from its 220 px design width to `width`. */
+function ScaledFace({
+  card,
+  orientation,
+  width,
+  useSocialistTheme,
+}: {
+  card: Card;
+  orientation?: "top" | "bottom";
+  width: number;
+  useSocialistTheme: boolean;
+}) {
+  return (
+    <div
+      data-testid="design-face"
+      style={{ width, height: width * CARD_ASPECT, flex: "none" }}
+    >
+      <div
+        style={{
+          transform: `scale(${width / CARD_DESIGN_W})`,
+          transformOrigin: "top left",
+        }}
+      >
+        <CardFace
+          card={card}
+          orientation={orientation}
+          width={width}
+          useSocialistTheme={useSocialistTheme}
+        />
+      </div>
+    </div>
+  );
+}
+
 function Section({
   title,
   children,
@@ -189,6 +262,8 @@ export function CardTestScreen() {
   const widthOverride = WIDTH_OPTIONS.includes(requested) ? requested : null;
   // Width for a card whose default (today's hard-coded size) is `fallback`.
   const w = (fallback: number) => widthOverride ?? fallback;
+  // `&socialist=1` shows the design faces in the Co-Opoly deck's wording.
+  const socialist = params.get("socialist") === "1";
 
   return (
     <div
@@ -248,9 +323,17 @@ export function CardTestScreen() {
         ))}
       </div>
 
-      {/* TASK 13: render the new design faces (CardFace, one per card kind)
-          in a Section here, at `w(CARD_DESIGN_W)`, so they can be compared
-          against the old cards below at the same width. */}
+      <Section title="Design faces (docs/design/monodeal_cards.html)">
+        {designCards.map(({ card, orientation }) => (
+          <ScaledFace
+            key={card.id}
+            card={card}
+            orientation={orientation}
+            width={w(CARD_DESIGN_W)}
+            useSocialistTheme={socialist}
+          />
+        ))}
+      </Section>
 
       <Section title="Money">
         {moneyCards.map((c) => (
