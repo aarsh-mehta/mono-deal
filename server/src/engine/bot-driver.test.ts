@@ -1,0 +1,410 @@
+import { describe, it, expect, afterEach, spyOn, type Mock } from "bun:test";
+import { GameEngine } from "./game-engine.ts";
+import { BotPlayer } from "./bot.ts";
+import { createBotDriver } from "./bot-driver.ts";
+import {
+  CardType,
+  GamePhase,
+  TurnPhase,
+  type GameSettings,
+  type GameState,
+  type PendingAction,
+} from "../models/types.ts";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Small seeded PRNG so a failing game can be replayed from its seed. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const realRandom = Math.random;
+const consoleSpies: Mock<(...args: unknown[]) => void>[] = [];
+afterEach(() => {
+  Math.random = realRandom;
+  for (const spy of consoleSpies.splice(0)) spy.mockRestore();
+});
+
+/** Swallow (and record) what the driver logs on purpose in a test. */
+function quiet(method: "error" | "warn"): Mock<(...args: unknown[]) => void> {
+  const spy = spyOn(console, method).mockImplementation(() => {});
+  consoleSpies.push(spy);
+  return spy;
+}
+
+function int(rng: () => number, lo: number, hi: number): number {
+  return lo + Math.floor(rng() * (hi - lo + 1));
+}
+
+function pick<T>(rng: () => number, items: readonly T[]): T {
+  return items[Math.floor(rng() * items.length)]!;
+}
+
+function randomSettings(rng: () => number): GameSettings {
+  return {
+    movesPerTurn: int(rng, 1, 5),
+    maxHandSize: pick(rng, [3, 7, 999]),
+    drawCardsPerTurn: int(rng, 1, 5),
+    setsToWin: int(rng, 1, 3),
+    moneyGoal: pick(rng, [0, 15, 30]),
+    deckCount: int(rng, 1, 2),
+    requireHouseBeforeHotel: rng() < 0.5,
+    wildcardFlipCountsAsMove: rng() < 0.5,
+    allowDuplicateSets: rng() < 0.5,
+    botSpeed: "instant",
+    turnTimer: 0,
+  };
+}
+
+function isBot(game: GameState, id: string | undefined): boolean {
+  return !!id && !!game.players.find((p) => p.id === id)?.isBot;
+}
+
+/**
+ * Who has to act on the pending action next. During a Just Say No chain only
+ * the chain participant who did not just play is owed a reply (everyone else
+ * waits on the chain); otherwise every target that has not responded.
+ */
+function owingAction(game: GameState): string[] {
+  const action = game.turn?.pendingAction;
+  if (!action) return [];
+  const chain = action.justSayNoChain;
+  if (chain) {
+    return [action.sourcePlayerId, chain.initiatorTargetId].filter(
+      (id) => id !== chain.targetPlayerId,
+    );
+  }
+  return action.targetPlayerIds.filter(
+    (id) => !action.respondedPlayerIds.includes(id),
+  );
+}
+
+/** True when nothing in the game is waiting on a bot. */
+function noBotOwesAction(game: GameState): boolean {
+  if (game.phase !== GamePhase.Playing) return true;
+  const turn = game.turn;
+  if (!turn) return true;
+
+  const wildcard = turn.pendingWildcardAssignments?.[0];
+  if (wildcard) return !isBot(game, wildcard.playerId);
+
+  if (turn.pendingAction) {
+    return !owingAction(game).some((id) => isBot(game, id));
+  }
+
+  return !isBot(game, turn.playerId);
+}
+
+/** Lets the human seat take one step, the way a person would. */
+function standInAct(
+  game: GameState,
+  engine: GameEngine,
+  bot: BotPlayer,
+  humanId: string,
+): void {
+  const turn = game.turn;
+  if (game.phase !== GamePhase.Playing || !turn) return;
+
+  const wildcard = turn.pendingWildcardAssignments?.[0];
+  if (wildcard) {
+    if (wildcard.playerId === humanId && wildcard.availableColors[0]) {
+      engine.assignReceivedWildcard(
+        game,
+        humanId,
+        wildcard.cardId,
+        wildcard.availableColors[0],
+      );
+    }
+    return;
+  }
+
+  if (turn.pendingAction) {
+    if (owingAction(game).includes(humanId)) {
+      bot.respondToAction(game, humanId);
+    }
+    return;
+  }
+
+  if (turn.playerId === humanId) bot.playTurn(game, humanId);
+}
+
+function describeState(game: GameState): string {
+  const turn = game.turn;
+  return JSON.stringify({
+    turnPlayer: game.players.findIndex((p) => p.id === turn?.playerId),
+    turnPhase: turn?.phase,
+    pendingAction: turn?.pendingAction && {
+      ...turn.pendingAction,
+      seats: game.players.map((p) => ({ bot: !!p.isBot })),
+      sourceSeat: game.players.findIndex(
+        (p) => p.id === turn.pendingAction!.sourcePlayerId,
+      ),
+    },
+    wildcards: turn?.pendingWildcardAssignments?.length ?? 0,
+  });
+}
+
+function setupGame(rng: () => number) {
+  const engine = new GameEngine();
+  const bot = new BotPlayer(engine);
+  const code = "STRESS";
+  const game = engine.createGame(code);
+  game.settings = randomSettings(rng);
+  const botCount = int(rng, 1, 3);
+  const humanSeat = int(rng, 0, botCount);
+  let humanId = "";
+  for (let seat = 0; seat <= botCount; seat++) {
+    const name = seat === humanSeat ? "Human" : `Bot${seat}`;
+    const p = engine.addPlayer(game, name);
+    if (seat === humanSeat) humanId = p.id;
+    else p.isBot = true;
+  }
+  engine.startGame(game);
+  const driver = createBotDriver({
+    getRoom: (c) => (c === code ? game : null),
+    engine,
+    bot,
+    onChange: () => {},
+    retryDelayMs: 0,
+  });
+  return { engine, bot, code, game, humanId, driver };
+}
+
+/**
+ * A started game with the given seats (seat 0 has the turn) and a driver for
+ * it. Nobody holds a Just Say No, so bot answers are predictable.
+ */
+function tableGame(
+  seats: ("bot" | "human")[],
+  overrides: Partial<Parameters<typeof createBotDriver>[0]> = {},
+  settings: Partial<GameSettings> = {},
+  seed = 7,
+) {
+  Math.random = mulberry32(seed);
+  const engine = new GameEngine();
+  const bot = new BotPlayer(engine);
+  const code = "TABLE";
+  const game = engine.createGame(code);
+  game.settings = {
+    ...game.settings,
+    ...settings,
+    botSpeed: "instant",
+    turnTimer: 0,
+  };
+  const players = seats.map((kind, i) => {
+    const p = engine.addPlayer(game, `${kind}${i}`);
+    p.isBot = kind === "bot";
+    return p;
+  });
+  engine.startGame(game);
+  for (const p of players) {
+    p.hand = p.hand.filter((c) => c.type !== CardType.JustSayNo);
+  }
+  const driver = createBotDriver({
+    getRoom: (c) => (c === code ? game : null),
+    engine,
+    bot,
+    onChange: () => {},
+    retryDelayMs: 0,
+    ...overrides,
+  });
+  return { engine, bot, code, game, players, driver };
+}
+
+/** Put an action on the table as if its source had just played it. */
+function pend(game: GameState, action: PendingAction): void {
+  game.turn!.pendingAction = action;
+  game.turn!.phase = TurnPhase.ActionPending;
+}
+
+async function settle(
+  driver: ReturnType<typeof createBotDriver>,
+  code: string,
+): Promise<void> {
+  await driver.check(code);
+  await driver.idle(code);
+}
+
+// ---------------------------------------------------------------------------
+
+describe("bot driver", () => {
+  it("asks the bot source to answer a bot target's Just Say No", async () => {
+    // Seed 47 of the stress test: a bot sly-deals another bot, which says no.
+    // The driver kept asking the target (who is waiting) and never the source.
+    const { code, game, players, driver } = tableGame(["bot", "human", "bot"]);
+    const [source, , target] = players;
+    pend(game, {
+      type: "slyDeal",
+      sourcePlayerId: source!.id,
+      targetPlayerIds: [target!.id],
+      respondedPlayerIds: [],
+      selectedCards: { targetCardId: "card_none" },
+      justSayNoChain: {
+        targetPlayerId: target!.id,
+        initiatorTargetId: target!.id,
+        depth: 1,
+      },
+    });
+
+    await settle(driver, code);
+
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn?.playerId).toBe(players[1]!.id);
+  });
+
+  it("asks the bot source to answer a human's Just Say No when other bots are still to pay", async () => {
+    // A bot's birthday: the human says no while another bot target has not
+    // paid. That bot can't act until the chain is settled by the source.
+    const { code, game, players, driver } = tableGame(["bot", "human", "bot"]);
+    const [source, human, other] = players;
+    pend(game, {
+      type: "birthday",
+      sourcePlayerId: source!.id,
+      targetPlayerIds: [human!.id, other!.id],
+      respondedPlayerIds: [],
+      amount: 2,
+      justSayNoChain: {
+        targetPlayerId: human!.id,
+        initiatorTargetId: human!.id,
+        depth: 1,
+      },
+    });
+
+    await settle(driver, code);
+
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn?.playerId).toBe(human!.id);
+  });
+
+  it("still finishes a bot's turn when playing it throws once", async () => {
+    const errors = quiet("error");
+    const { code, game, players, bot, driver } = tableGame(["bot", "human"]);
+    const real = bot.playTurnAsync.bind(bot);
+    let thrown = false;
+    bot.playTurnAsync = async (...args) => {
+      if (!thrown) {
+        thrown = true;
+        throw new Error("boom");
+      }
+      return real(...args);
+    };
+
+    await settle(driver, code);
+
+    expect(thrown).toBe(true);
+    expect(errors).toHaveBeenCalled();
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn?.playerId).toBe(players[1]!.id);
+  });
+
+  it("logs and retries when the loop itself throws", async () => {
+    // onChange runs outside the loop's own try blocks, so a throw there
+    // (a failed broadcast) escapes the loop. The second bot still has to pay.
+    const errors = quiet("error");
+    let calls = 0;
+    const { code, game, players, driver } = tableGame(
+      ["human", "bot", "bot"],
+      {
+        onChange: () => {
+          if (calls++ === 0) throw new Error("broadcast failed");
+        },
+      },
+    );
+    const [human, a, b] = players;
+    pend(game, {
+      type: "birthday",
+      sourcePlayerId: human!.id,
+      targetPlayerIds: [a!.id, b!.id],
+      respondedPlayerIds: [],
+      amount: 2,
+    });
+
+    await settle(driver, code);
+
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(String(errors.mock.calls[0]?.[0])).toContain("retry 1/3");
+    expect(calls).toBeGreaterThan(1);
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn?.pendingAction).toBeNull();
+  });
+
+  it("stops retrying after three failures in a row", async () => {
+    const errors = quiet("error");
+    let calls = 0;
+    const { code, driver } = tableGame(["bot", "human"], {
+      getRoom: () => {
+        calls++;
+        throw new Error("room store down");
+      },
+    });
+
+    await settle(driver, code);
+
+    // The first run plus three retries.
+    expect(calls).toBe(4);
+    expect(String(errors.mock.calls.at(-1)?.[0])).toContain("giving up");
+  });
+
+  it("keeps going past the iteration cap until an all-bot game ends", async () => {
+    // Each bot turn takes at least one loop iteration, so a game of more than
+    // 50 turns runs past MAX_ITERATIONS. One card a turn keeps it long;
+    // seed 11 plays 65 turns.
+    const warnings = quiet("warn");
+    const { code, game, bot, driver } = tableGame(
+      ["bot", "bot", "bot"],
+      {},
+      { movesPerTurn: 1, drawCardsPerTurn: 1 },
+      11,
+    );
+    const real = bot.playTurnAsync.bind(bot);
+    let turns = 0;
+    bot.playTurnAsync = (...args) => {
+      turns++;
+      return real(...args);
+    };
+
+    await settle(driver, code);
+
+    expect(turns).toBeGreaterThan(50);
+    expect(warnings).toHaveBeenCalled();
+    expect(game.phase).toBe(GamePhase.Finished);
+  });
+
+  it("never leaves a bot owing an action", async () => {
+    const SEEDS = 300;
+    const MAX_ROUNDS = 400;
+    const failures: string[] = [];
+
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const rng = mulberry32(seed);
+      Math.random = rng;
+      const { engine, bot, code, game, humanId, driver } = setupGame(rng);
+
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        await driver.check(code);
+        await driver.idle(code);
+        if (!noBotOwesAction(game)) {
+          failures.push(
+            `seed ${seed} round ${round} settings ${JSON.stringify(
+              game.settings,
+            )} state ${describeState(game)}`,
+          );
+          break;
+        }
+        if (game.phase === GamePhase.Finished) break;
+        standInAct(game, engine, bot, humanId);
+      }
+    }
+
+    expect(failures).toEqual([]);
+  }, 60_000);
+});

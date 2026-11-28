@@ -23,9 +23,15 @@ export function createBotDriver(deps: BotDriverDeps): {
   idle(code: string): Promise<void>;
 } {
   const { engine, bot: botPlayer } = deps;
+  const retryDelayMs = deps.retryDelayMs ?? 1000;
+  const MAX_RETRIES = 3;
   const botTurnLocks = new Map<string, boolean>();
   const pendingBotChecks = new Set<string>();
-  const running = new Map<string, Promise<void>>();
+  const running = new Map<string, Promise<boolean>>();
+  /** Checks scheduled to run after retryDelayMs. */
+  const scheduled = new Map<string, Promise<void>>();
+  /** Loop runs in a row that threw, per room. */
+  const failures = new Map<string, number>();
 
   async function checkBotTurn(roomCode: string): Promise<void> {
     if (botTurnLocks.get(roomCode)) {
@@ -37,7 +43,26 @@ export function createBotDriver(deps: BotDriverDeps): {
     try {
       const loop = runBotTurnLoop(roomCode);
       running.set(roomCode, loop);
-      await loop;
+      const finished = await loop;
+      failures.delete(roomCode);
+      if (!finished) {
+        // Hit MAX_ITERATIONS with work possibly left: come back rather than
+        // leave the room waiting on the turn watchdog.
+        retryLater(roomCode);
+      }
+    } catch (e) {
+      const count = (failures.get(roomCode) ?? 0) + 1;
+      if (count <= MAX_RETRIES) {
+        failures.set(roomCode, count);
+        console.error(
+          `[Bot] loop failed in ${roomCode} (retry ${count}/${MAX_RETRIES}):`,
+          e,
+        );
+        retryLater(roomCode);
+      } else {
+        failures.delete(roomCode);
+        console.error(`[Bot] loop failed in ${roomCode}, giving up:`, e);
+      }
     } finally {
       botTurnLocks.delete(roomCode);
       running.delete(roomCode);
@@ -48,12 +73,28 @@ export function createBotDriver(deps: BotDriverDeps): {
     }
   }
 
-  async function runBotTurnLoop(roomCode: string): Promise<void> {
+  /** Run another check after retryDelayMs, unless one is already waiting. */
+  function retryLater(roomCode: string): void {
+    if (scheduled.has(roomCode)) return;
+    const retry = new Promise<void>((resolve) =>
+      setTimeout(resolve, retryDelayMs),
+    ).then(() => {
+      scheduled.delete(roomCode);
+      return checkBotTurn(roomCode);
+    });
+    scheduled.set(roomCode, retry);
+  }
+
+  /**
+   * Play every bot move the room is waiting on. Resolves true when it stopped
+   * because nothing is left for a bot to do, false when it hit the cap.
+   */
+  async function runBotTurnLoop(roomCode: string): Promise<boolean> {
     const MAX_ITERATIONS = 50;
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       const game = deps.getRoom(roomCode);
-      if (!game || game.phase !== GamePhase.Playing) return;
+      if (!game || game.phase !== GamePhase.Playing) return true;
 
       if (
         game.turn?.pendingWildcardAssignments &&
@@ -75,7 +116,7 @@ export function createBotDriver(deps: BotDriverDeps): {
             await new Promise((resolve) => setTimeout(resolve, delay));
           }
 
-          if (game.phase !== GamePhase.Playing) return;
+          if (game.phase !== GamePhase.Playing) return true;
 
           const color = assignment.availableColors[0];
           if (color) {
@@ -96,19 +137,24 @@ export function createBotDriver(deps: BotDriverDeps): {
           }
           continue;
         }
-        return;
+        return true;
       }
 
       if (game.turn?.pendingAction) {
         const action = game.turn.pendingAction;
         const playerCount = game.players.filter((p) => p.connected).length;
 
-        let botsToRespond = action.targetPlayerIds
-          .filter((pid) => !action.respondedPlayerIds.includes(pid))
-          .map((pid) => game.players.find((pl) => pl.id === pid))
-          .filter((p) => p?.isBot);
+        // During a Just Say No chain only the chain participant who did not
+        // just play may answer; other targets wait for the chain to settle.
+        // Asking them (or the target who just said no) makes no progress.
+        let botsToRespond = action.justSayNoChain
+          ? []
+          : action.targetPlayerIds
+              .filter((pid) => !action.respondedPlayerIds.includes(pid))
+              .map((pid) => game.players.find((pl) => pl.id === pid))
+              .filter((p) => p?.isBot);
 
-        if (action.justSayNoChain && botsToRespond.length === 0) {
+        if (action.justSayNoChain) {
           const chainTargetId = action.justSayNoChain.targetPlayerId;
 
           const sourcePlayer = game.players.find(
@@ -129,11 +175,11 @@ export function createBotDriver(deps: BotDriverDeps): {
           }
         }
 
-        if (botsToRespond.length === 0) return;
+        if (botsToRespond.length === 0) return true;
 
         for (const bot of botsToRespond) {
           if (!bot) continue;
-          if (game.phase !== GamePhase.Playing) return;
+          if (game.phase !== GamePhase.Playing) return true;
 
           const botSpeed = game.settings?.botSpeed ?? "normal";
           if (botSpeed !== "instant") {
@@ -144,7 +190,7 @@ export function createBotDriver(deps: BotDriverDeps): {
             await new Promise((resolve) => setTimeout(resolve, delay));
           }
 
-          if (game.phase !== GamePhase.Playing) return;
+          if (game.phase !== GamePhase.Playing) return true;
 
           try {
             botPlayer.respondToAction(game, bot.id);
@@ -156,12 +202,14 @@ export function createBotDriver(deps: BotDriverDeps): {
           }
 
           // Safety: if pending action still exists and this bot still hasn't
-          // responded, force-accept to prevent stuck turns
+          // responded, force-accept to prevent stuck turns. A bot that just
+          // said no has answered; it is waiting on the other side.
           const currentAction = game.turn?.pendingAction;
           if (
             currentAction &&
             !currentAction.respondedPlayerIds.includes(bot.id) &&
-            currentAction.targetPlayerIds.includes(bot.id)
+            currentAction.targetPlayerIds.includes(bot.id) &&
+            currentAction.justSayNoChain?.targetPlayerId !== bot.id
           ) {
             console.warn(`[Bot] ${bot.name} failed to respond, force-accepting`);
             try {
@@ -176,7 +224,7 @@ export function createBotDriver(deps: BotDriverDeps): {
       }
 
       const currentPlayer = game.players[game.currentPlayerIndex];
-      if (!currentPlayer?.isBot) return;
+      if (!currentPlayer?.isBot) return true;
 
       const botSpeed = game.settings?.botSpeed ?? "normal";
       if (botSpeed !== "instant") {
@@ -188,7 +236,7 @@ export function createBotDriver(deps: BotDriverDeps): {
         await new Promise((resolve) => setTimeout(resolve, initialDelay));
       }
 
-      if (game.phase !== GamePhase.Playing) return;
+      if (game.phase !== GamePhase.Playing) return true;
 
       try {
         await botPlayer.playTurnAsync(game, currentPlayer.id, () => {
@@ -206,15 +254,29 @@ export function createBotDriver(deps: BotDriverDeps): {
 
       deps.onChange(roomCode);
     }
+
+    console.warn(
+      `[Bot] ${roomCode} hit ${MAX_ITERATIONS} iterations, checking again`,
+    );
+    return false;
   }
 
   return {
     check: checkBotTurn,
     async idle(code: string): Promise<void> {
-      // A finishing loop may start a queued one, so keep waiting until no
-      // loop is running and none is queued.
-      while (botTurnLocks.get(code) || pendingBotChecks.has(code)) {
-        await (running.get(code) ?? Promise.resolve()).catch(() => {});
+      // A finishing loop may start a queued one or schedule a retry, so
+      // keep waiting until no loop is running, queued or scheduled.
+      while (
+        botTurnLocks.get(code) ||
+        pendingBotChecks.has(code) ||
+        scheduled.has(code)
+      ) {
+        // The loop's own failure is check()'s to handle, not idle()'s.
+        await (
+          running.get(code) ??
+          scheduled.get(code) ??
+          Promise.resolve()
+        ).catch(() => {});
       }
     },
   };
