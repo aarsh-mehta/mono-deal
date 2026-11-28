@@ -35,6 +35,11 @@ const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 const CLIENT_URL = `http://localhost:${CLIENT_PORT}`;
 
 const PLAYER_NAME = 'Tester';
+// The server's default 30 s turn clock starts at START_GAME and keeps running
+// while the staging socket is closed (bots stay connected), so a cold Vite
+// page load would see the staged turn force-ended. A long timer survives that
+// and keeps the timer pill in the UI, unlike turnTimer 0 ("off").
+const DEFAULT_STAGE_SETTINGS = { turnTimer: 600 };
 const STORAGE_KEY = 'coopoly-settings';
 // A card in the player's hand. The desktop layout fans the hand inside
 // [data-fan-hand]. The compact layout's peek rail has no hook of its own, but
@@ -273,13 +278,27 @@ function connect(url) {
  * The host acts first, with the usual 3 plays per turn; stage the table before
  * ending that turn, since bots take over once it ends. Nothing here runs in
  * the browser, so `devSetup` can close over anything in the calling script.
+ *
+ * `settings` (optional) are game settings sent when the room is created (see
+ * GameSettings in server/src/models/types.ts), merged over the harness default
+ * `{ turnTimer: 600 }`. The default matters: the clock starts at START_GAME
+ * and keeps running after this function closes its socket (bots stay
+ * connected), so the server's own 30 s would force-end the staged turn if the
+ * browser took longer than that to open the game. Even at 600 s, `openGame`
+ * must reach the room within about 60 s of this returning: the staging seat
+ * is only held that long (SEAT_HOLD_MS in the websocket handler) before the
+ * server drops it. Pass `settings: { turnTimer: 0 }` for no clock at all.
  */
-async function stageGame({ bots, devSetup } = {}) {
+async function stageGame({ bots, devSetup, settings } = {}) {
   if (!Number.isInteger(bots) || bots < 1) {
     throw new Error('stageGame needs bots >= 1; a game needs at least two players');
   }
 
-  const created = await fetch(`${CLIENT_URL}/api/rooms`, { method: 'POST' });
+  const created = await fetch(`${CLIENT_URL}/api/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: { ...DEFAULT_STAGE_SETTINGS, ...settings } }),
+  });
   if (!created.ok) throw new Error(`POST /api/rooms failed: ${created.status}`);
   const { roomCode } = await created.json();
 
@@ -397,12 +416,17 @@ module.exports = { withStack, stageGame, openGame };
 // ---------------------------------------------------------------------------
 
 if (require.main === module) {
+  const assert = require('node:assert');
   const { chromium } = require('playwright');
   const OUT_DIR =
     '/tmp/claude-0/-home-user-mono-deal/eff0f4fd-8dc7-58ac-9a54-5ee4fa27e696/scratchpad/e2e';
 
   withStack(async () => {
-    const staged = await stageGame({ bots: 3 });
+    const staged = await stageGame({
+      bots: 3,
+      devSetup: (send, getState) =>
+        assert.strictEqual(getState().settings.turnTimer, 600, 'staged turn timer default'),
+    });
     console.log('staged', staged);
     const browser = await chromium.launch();
     try {
