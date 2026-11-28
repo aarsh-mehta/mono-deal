@@ -28,9 +28,11 @@
 
 /* What the HTML gets from its page (`*{box-sizing:border-box}` and browser
    defaults on <body>): the card inherits text properties from wherever it is
-   mounted, so pin the ones the rules below rely on. */
+   mounted, so pin the ones the rules below rely on. `direction:ltr` because a
+   card is a physical object: its flex/grid rows (banner icon and text, rent
+   rows, the two wild-card columns) must not mirror when the page is rtl. */
 .mdc,.mdc *,.mdc *::before,.mdc *::after{box-sizing:border-box}
-.mdc{font-size:16px;line-height:normal;font-weight:400;font-style:normal;letter-spacing:normal;text-align:left;text-transform:none}
+.mdc{direction:ltr;font-size:16px;line-height:normal;font-weight:400;font-style:normal;letter-spacing:normal;text-align:left;text-transform:none}
 
 /* ---------- unified card system ---------- */
 .mdc{--W:220px;--H:370px;position:relative;width:var(--W);height:var(--H);border-radius:16px;background:var(--edge,#fff);border:1.5px solid #9aa3b2;box-shadow:0 2px 6px #0003;overflow:hidden;flex:none;color:#1b1b2b;font-family:"Futura","Century Gothic","Trebuchet MS",var(--font)}
