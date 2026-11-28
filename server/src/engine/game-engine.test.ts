@@ -1487,6 +1487,109 @@ describe("GameEngine", () => {
     });
   });
 
+  describe("Paying with buildings", () => {
+    /** Player 1 plays Debt Collector (5M) at player 2, who owns a complete
+     *  DarkBlue set with a house and a hotel on it. */
+    function setupBuildingDebt() {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const target = state.players.find((p) => p.id !== player.id)!;
+
+      giveCompleteSet(target, PropertyColor.DarkBlue);
+      const set = target.properties[0]!;
+      const house: Card = { id: "pay_house", type: CardType.House, value: 3 };
+      const hotel: Card = { id: "pay_hotel", type: CardType.Hotel, value: 4 };
+      set.house = house;
+      set.hotel = hotel;
+
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+
+      return { state, engine, player, target, set, house, hotel };
+    }
+
+    function countTableCards(p: Player): number {
+      let n = p.bank.length;
+      for (const s of p.properties) {
+        n += s.cards.length + (s.house ? 1 : 0) + (s.hotel ? 1 : 0);
+      }
+      return n;
+    }
+
+    it("banks the hotel for the payer when the house under it is paid", () => {
+      const { state, engine, player, target, set, house, hotel } =
+        setupBuildingDebt();
+      const money: Card = { id: "pay_2m", type: CardType.Money, value: 2 };
+      target.bank.push(money);
+
+      engine.respondPayWithCards(state, target.id, [house.id, money.id]);
+
+      expect(player.bank.some((c) => c.id === house.id)).toBe(true);
+      expect(player.bank.some((c) => c.id === money.id)).toBe(true);
+      expect(set.house).toBeNull();
+      expect(set.hotel).toBeNull();
+      expect(target.bank.some((c) => c.id === hotel.id)).toBe(true);
+      expect(set.cards).toHaveLength(SET_SIZE[PropertyColor.DarkBlue]);
+    });
+
+    it("paying the hotel alone leaves the house", () => {
+      const { state, engine, player, target, set, house, hotel } =
+        setupBuildingDebt();
+      const money: Card = { id: "pay_1m", type: CardType.Money, value: 1 };
+      target.bank.push(money);
+
+      engine.respondPayWithCards(state, target.id, [hotel.id, money.id]);
+
+      expect(set.house).toBe(house);
+      expect(set.hotel).toBeNull();
+      expect(target.bank.some((c) => c.id === hotel.id)).toBe(false);
+      expect(player.bank.some((c) => c.id === hotel.id)).toBe(true);
+    });
+
+    for (const order of ["house first", "hotel first"] as const) {
+      it(`paying house and hotel together works (${order})`, () => {
+        const { state, engine, player, target, set, house, hotel } =
+          setupBuildingDebt();
+        const before = countTableCards(player) + countTableCards(target);
+        const ids =
+          order === "house first"
+            ? [house.id, hotel.id]
+            : [hotel.id, house.id];
+
+        engine.respondPayWithCards(state, target.id, ids);
+
+        expect(player.bank.some((c) => c.id === house.id)).toBe(true);
+        expect(player.bank.some((c) => c.id === hotel.id)).toBe(true);
+        expect(target.bank.some((c) => c.id === house.id)).toBe(false);
+        expect(target.bank.some((c) => c.id === hotel.id)).toBe(false);
+        expect(set.house).toBeNull();
+        expect(set.hotel).toBeNull();
+        expect(countTableCards(player) + countTableCards(target)).toBe(before);
+      });
+    }
+
+    it("paying a hotel that has no house (requireHouseBeforeHotel off) leaves the set intact", () => {
+      const { state, engine, player, target, set, hotel } =
+        setupBuildingDebt();
+      state.settings.requireHouseBeforeHotel = false;
+      set.house = null;
+      const money: Card = { id: "pay_1m", type: CardType.Money, value: 1 };
+      target.bank.push(money);
+
+      engine.respondPayWithCards(state, target.id, [hotel.id, money.id]);
+
+      expect(player.bank.some((c) => c.id === hotel.id)).toBe(true);
+      expect(set.hotel).toBeNull();
+      expect(set.house).toBeNull();
+      expect(set.cards).toHaveLength(SET_SIZE[PropertyColor.DarkBlue]);
+      expect(target.properties).toContain(set);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // 10. Just Say No
   // -------------------------------------------------------------------------

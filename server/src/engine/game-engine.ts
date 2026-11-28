@@ -1939,6 +1939,11 @@ export class GameEngine {
       if (set.house?.id === cardId) {
         const card = set.house;
         set.house = null;
+        // A hotel cannot stay on a set with no house under it.
+        if (set.hotel) {
+          player.bank.push(set.hotel);
+          set.hotel = null;
+        }
         return card;
       }
       if (set.hotel?.id === cardId) {
