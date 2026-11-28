@@ -677,7 +677,7 @@ export function GameSettingsPanel({
                         fontSize: 14,
                         color: "#f5ead0",
                         width: 36,
-                        // "M150" is wider than the 36px column; flex centring
+                        // "$150M" is wider than the 36px column; flex centring
                         // spills it evenly both ways, so the track end and
                         // value centre still line up with the sibling sliders.
                         display: "flex",
@@ -686,7 +686,7 @@ export function GameSettingsPanel({
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
-                      M{settings.moneyGoal}
+                      ${settings.moneyGoal}M
                     </span>
                   </div>
                 )}
