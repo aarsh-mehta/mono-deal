@@ -417,9 +417,9 @@ module.exports = { withStack, stageGame, openGame };
 
 if (require.main === module) {
   const assert = require('node:assert');
+  const os = require('node:os');
   const { chromium } = require('playwright');
-  const OUT_DIR =
-    '/tmp/claude-0/-home-user-mono-deal/eff0f4fd-8dc7-58ac-9a54-5ee4fa27e696/scratchpad/e2e';
+  const OUT_DIR = process.env.E2E_OUT_DIR || path.join(os.tmpdir(), 'e2e');
 
   withStack(async () => {
     const staged = await stageGame({

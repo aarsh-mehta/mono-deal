@@ -76,10 +76,12 @@ export function bankTotal(player: Pick<Player, "bank">): number {
 }
 
 /**
- * Settings handed to us by a client are untrusted — they arrive on the
+ * Settings handed to us by a client are untrusted. They arrive on the
  * room-creation endpoint before anybody has joined, so there is no host to
- * vouch for them. Keep only known keys carrying a plausible value; anything
- * else falls back to the room's default rather than reaching the engine.
+ * vouch for them, and again in the lobby's UPDATE_SETTINGS message, which is
+ * just as much a payload off the wire. Keep only known keys carrying a
+ * plausible value; anything else falls back to the room's default rather than
+ * reaching the engine.
  */
 export function sanitizeSettings(input: unknown): Partial<GameSettings> {
   if (!input || typeof input !== "object") return {};
