@@ -8,6 +8,7 @@ import {
   PropertyColor,
   type TurnState,
   TurnPhase,
+  type BuildingDestination,
   type PendingAction,
   type PlayActionPayload,
   SET_SIZE,
@@ -1562,6 +1563,110 @@ export class GameEngine {
 
     this.checkWin(state, player);
     state.lastActivityAt = Date.now();
+  }
+
+  /**
+   * Move the house/hotel stack a card belongs to onto another complete set, or
+   * into the bank. The stack is whatever sits on the source set, whichever of
+   * its cards was dragged: house and hotel travel together, a lone house or a
+   * lone hotel (legal when requireHouseBeforeHotel is off) travels alone.
+   * Free unless wildcardFlipCountsAsMove is on, as for wildcard flips.
+   */
+  moveBuilding(
+    state: GameState,
+    playerId: string,
+    cardId: string,
+    to: BuildingDestination,
+  ): void {
+    this.assertCurrentPlayer(state, playerId);
+    const turn = this.getTurn(state);
+    if (turn.pendingAction || turn.phase === TurnPhase.ActionPending) {
+      throw new Error("Must resolve pending action first");
+    }
+    const countsAsMove = state.settings.wildcardFlipCountsAsMove;
+    if (countsAsMove) this.assertCanPlay(state);
+
+    const player = this.getPlayer(state, playerId);
+    const source = player.properties.find(
+      (s) => s.house?.id === cardId || s.hotel?.id === cardId,
+    );
+    if (!source) throw new Error("Card is not a house or hotel on your table");
+    const { house, hotel } = source;
+
+    // Validate BEFORE touching anything so a rejected move loses no card.
+    // The message comes off the wire, so don't assume `to` is well formed.
+    if (to.kind !== "set" && to.kind !== "bank") {
+      throw new Error("Invalid destination");
+    }
+    let target: PropertySet | null = null;
+    if (to.kind === "set") {
+      if (
+        to.color === PropertyColor.Railroad ||
+        to.color === PropertyColor.Utility ||
+        to.color === PropertyColor.Unassigned
+      ) {
+        throw new Error(
+          "Houses and hotels cannot go on Railroad, Utility or rainbow sets",
+        );
+      }
+      const candidates = player.properties.filter(
+        (s) => s !== source && s.color === to.color,
+      );
+      if (candidates.length === 0 && to.color === source.color) {
+        throw new Error("Already on that set");
+      }
+      // First set that can take the whole stack. If none can, report why the
+      // first candidate could not.
+      let firstBlocker: string | null = null;
+      for (const set of candidates) {
+        const blocker = this.buildingBlocker(state, set, house, hotel);
+        if (!blocker) {
+          target = set;
+          break;
+        }
+        firstBlocker ??= blocker;
+      }
+      if (!target) throw new Error(firstBlocker ?? "Set is not complete");
+    }
+
+    source.house = null;
+    source.hotel = null;
+    if (target) {
+      if (house) target.house = house;
+      if (hotel) target.hotel = hotel;
+    } else {
+      if (house) player.bank.push(house);
+      if (hotel) player.bank.push(hotel);
+    }
+
+    if (countsAsMove) this.incrementPlays(state);
+    this.checkWin(state, player);
+    // A winning bank ends the game; don't hand the turn on from a finished one.
+    if (countsAsMove && state.phase === GamePhase.Playing) {
+      this.tryAutoEndTurn(state);
+    }
+    state.lastActivityAt = Date.now();
+  }
+
+  /** Why `set` cannot take the given house/hotel, or null when it can. */
+  private buildingBlocker(
+    state: GameState,
+    set: PropertySet,
+    house: Card | null,
+    hotel: Card | null,
+  ): string | null {
+    if (!isSetComplete(set)) return "Set is not complete";
+    if (house && set.house) return "Set already has a house";
+    if (hotel && set.hotel) return "Set already has a hotel";
+    if (
+      hotel &&
+      state.settings.requireHouseBeforeHotel &&
+      !house &&
+      !set.house
+    ) {
+      return "Must have a house before placing a hotel";
+    }
+    return null;
   }
 
   assignReceivedWildcard(

@@ -172,6 +172,11 @@ export interface PropertySet {
   hotel: Card | null;
 }
 
+/** Where a house/hotel stack can go: another complete set, or the bank. */
+export type BuildingDestination =
+  | { kind: "set"; color: PropertyColor }
+  | { kind: "bank" };
+
 export function isSetComplete(set: PropertySet): boolean {
   return set.cards.length >= SET_SIZE[set.color];
 }
@@ -371,6 +376,10 @@ export type ClientMessage =
         toColor: PropertyColor;
         createNewSet?: boolean;
       };
+    }
+  | {
+      type: "MOVE_BUILDING";
+      payload: { cardId: string; to: BuildingDestination };
     }
   | {
       type: "ASSIGN_RECEIVED_WILDCARD";

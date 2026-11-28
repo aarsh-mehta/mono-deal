@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import {
+  type BuildingDestination,
   type ClientMessage,
   type ServerMessage,
   GamePhase,
@@ -309,6 +310,10 @@ export function createWebSocketHandlers(
             msg.payload.toColor,
             msg.payload.createNewSet,
           );
+          break;
+
+        case "MOVE_BUILDING":
+          handleMoveBuilding(ws, msg.payload.cardId, msg.payload.to);
           break;
 
         case "ASSIGN_RECEIVED_WILDCARD":
@@ -634,6 +639,21 @@ export function createWebSocketHandlers(
     roomManager
       .getEngine()
       .rearrangeProperty(game, playerId, cardId, toColor, createNewSet);
+    sendStateToAll(roomCode);
+    checkGameEnd(roomCode);
+    checkBotTurn(roomCode);
+  }
+
+  function handleMoveBuilding(
+    ws: GameWebSocket,
+    cardId: string,
+    to: BuildingDestination,
+  ): void {
+    const { roomCode, playerId } = ws.data;
+    if (!roomCode || !playerId) throw new Error("Not in a game");
+
+    const game = roomManager.getRoom(roomCode)!;
+    roomManager.getEngine().moveBuilding(game, playerId, cardId, to);
     sendStateToAll(roomCode);
     checkGameEnd(roomCode);
     checkBotTurn(roomCode);

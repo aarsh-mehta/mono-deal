@@ -5,6 +5,8 @@ import {
   type Card,
   type GameState,
   type Player,
+  type PropertySet,
+  type BuildingDestination,
   CardType,
   GamePhase,
   TurnPhase,
@@ -3370,6 +3372,635 @@ describe("GameEngine", () => {
       );
       expect(set).toBeDefined();
       expect(set!.cards.some((c) => c.id === wildcard.id)).toBe(true);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Moving buildings
+  // -------------------------------------------------------------------------
+  describe("Moving buildings", () => {
+    let seq = 0;
+
+    /**
+     * A complete set of `color`, optionally topped with a house (3M) and a
+     * hotel (4M). The returned set is the live object on the player.
+     */
+    function placeCompleteSet(
+      player: Player,
+      color: PropertyColor,
+      opts: { house?: boolean; hotel?: boolean } = {},
+    ): PropertySet {
+      const n = ++seq;
+      const cards: Card[] = [];
+      for (let i = 0; i < SET_SIZE[color]; i++) {
+        cards.push({
+          id: `mb_${n}_${color}_${i}`,
+          type: CardType.Property,
+          value: 1,
+          colors: [color],
+        });
+      }
+      const set: PropertySet = {
+        color,
+        cards,
+        house: opts.house
+          ? { id: `mb_${n}_house`, type: CardType.House, value: 3 }
+          : null,
+        hotel: opts.hotel
+          ? { id: `mb_${n}_hotel`, type: CardType.Hotel, value: 4 }
+          : null,
+      };
+      player.properties.push(set);
+      return set;
+    }
+
+    const toSet = (color: PropertyColor): BuildingDestination => ({
+      kind: "set",
+      color,
+    });
+    const toBank: BuildingDestination = { kind: "bank" };
+    const NO_BUILDINGS_HERE =
+      "Houses and hotels cannot go on Railroad, Utility or rainbow sets";
+
+    it("moves a lone house to another complete set", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(from.house).toBeNull();
+      expect(from.hotel).toBeNull();
+      expect(to.house).toBe(house);
+      expect(to.hotel).toBeNull();
+      expect(player.bank).toHaveLength(0);
+    });
+
+    it("moves a hotel together with its house", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, {
+        house: true,
+        hotel: true,
+      });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const { house, hotel } = from;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        hotel!.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(from.house).toBeNull();
+      expect(from.hotel).toBeNull();
+      expect(to.house).toBe(house!);
+      expect(to.hotel).toBe(hotel!);
+    });
+
+    it("dragging the house of a house+hotel stack moves both", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, {
+        house: true,
+        hotel: true,
+      });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const { house, hotel } = from;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house!.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(from.house).toBeNull();
+      expect(from.hotel).toBeNull();
+      expect(to.house).toBe(house!);
+      expect(to.hotel).toBe(hotel!);
+    });
+
+    it("moving a stack to the bank banks both cards", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, {
+        house: true,
+        hotel: true,
+      });
+      const { house, hotel } = from;
+
+      engine.moveBuilding(state, player.id, house!.id, toBank);
+
+      expect(from.house).toBeNull();
+      expect(from.hotel).toBeNull();
+      expect(player.bank).toHaveLength(2);
+      expect(player.bank).toContain(house!);
+      expect(player.bank).toContain(hotel!);
+      expect(from.cards).toHaveLength(SET_SIZE[PropertyColor.Red]);
+    });
+
+    it("moves a lone hotel when requireHouseBeforeHotel is off", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.requireHouseBeforeHotel = false;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { hotel: true });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const hotel = from.hotel!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        hotel.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(from.hotel).toBeNull();
+      expect(to.hotel).toBe(hotel);
+      expect(to.house).toBeNull();
+    });
+
+    it("moves a lone hotel onto a set that has a house", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { hotel: true });
+      const to = placeCompleteSet(player, PropertyColor.Green, { house: true });
+      const hotel = from.hotel!;
+      const house = to.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        hotel.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(from.hotel).toBeNull();
+      expect(to.house).toBe(house);
+      expect(to.hotel).toBe(hotel);
+    });
+
+    it("banks a lone hotel", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.requireHouseBeforeHotel = false;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { hotel: true });
+      const hotel = from.hotel!;
+
+      engine.moveBuilding(state, player.id, hotel.id, toBank);
+
+      expect(from.hotel).toBeNull();
+      expect(from.house).toBeNull();
+      expect(player.bank).toEqual([hotel]);
+    });
+
+    type Arranged = {
+      actorId?: string;
+      cardId: string;
+      to: BuildingDestination;
+      message: string;
+    };
+    type Ctx = {
+      state: GameState;
+      engine: GameEngine;
+      player: Player;
+      other: Player;
+    };
+    const rejections: Array<[string, (ctx: Ctx) => Arranged]> = [
+      [
+        "a target set that is incomplete",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          player.properties.push({
+            color: PropertyColor.Green,
+            cards: [
+              {
+                id: "mb_partial_green",
+                type: CardType.Property,
+                value: 4,
+                colors: [PropertyColor.Green],
+              },
+            ],
+            house: null,
+            hotel: null,
+          });
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Set is not complete",
+          };
+        },
+      ],
+      [
+        "a Railroad target",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Railroad);
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Railroad),
+            message: NO_BUILDINGS_HERE,
+          };
+        },
+      ],
+      [
+        "a Utility target",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Utility);
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Utility),
+            message: NO_BUILDINGS_HERE,
+          };
+        },
+      ],
+      [
+        "a rainbow (unassigned) target",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Unassigned),
+            message: NO_BUILDINGS_HERE,
+          };
+        },
+      ],
+      [
+        "a target that already has a house",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green, { house: true });
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Set already has a house",
+          };
+        },
+      ],
+      [
+        "a target that already has a hotel",
+        ({ state, player }) => {
+          state.settings.requireHouseBeforeHotel = false;
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            hotel: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green, { hotel: true });
+          return {
+            cardId: from.hotel!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Set already has a hotel",
+          };
+        },
+      ],
+      [
+        "the same set",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Red),
+            message: "Already on that set",
+          };
+        },
+      ],
+      [
+        "an unknown card id",
+        ({ player }) => {
+          placeCompleteSet(player, PropertyColor.Red, { house: true });
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            cardId: "mb_no_such_card",
+            to: toSet(PropertyColor.Green),
+            message: "Card is not a house or hotel on your table",
+          };
+        },
+      ],
+      [
+        "a property card",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            cardId: from.cards[0]!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Card is not a house or hotel on your table",
+          };
+        },
+      ],
+      [
+        "a destination that is neither a set nor the bank",
+        ({ player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          return {
+            cardId: from.house!.id,
+            to: { kind: "discard" } as unknown as BuildingDestination,
+            message: "Invalid destination",
+          };
+        },
+      ],
+      [
+        "a player who is not on turn",
+        ({ player, other }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            actorId: other.id,
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Not your turn",
+          };
+        },
+      ],
+      [
+        "a pending action",
+        ({ state, engine, player, other }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          const dc = givePlayerCard(
+            player,
+            makeAction(CardType.DebtCollector, 3),
+          );
+          engine.playActionCard(state, player.id, {
+            action: "debtCollector",
+            cardId: dc.id,
+            targetPlayerId: other.id,
+          });
+          expect(state.turn!.pendingAction).not.toBeNull();
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Must resolve pending action first",
+          };
+        },
+      ],
+      [
+        "a turn paused for a wildcard assignment",
+        ({ state, player }) => {
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          state.turn!.phase = TurnPhase.ActionPending;
+          return {
+            cardId: from.house!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Must resolve pending action first",
+          };
+        },
+      ],
+      [
+        "a hotel-only stack onto a set with no house while a house is required",
+        ({ state, player }) => {
+          expect(state.settings.requireHouseBeforeHotel).toBe(true);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            hotel: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          return {
+            cardId: from.hotel!.id,
+            to: toSet(PropertyColor.Green),
+            message: "Must have a house before placing a hotel",
+          };
+        },
+      ],
+    ];
+
+    it.each(rejections)(
+      "rejects %s and leaves state unchanged",
+      (_name, arrange) => {
+        const { state, engine, players } = startTestGame(2);
+        const player = currentPlayer(state);
+        const other = players.find((p) => p.id !== player.id)!;
+        const { actorId, cardId, to, message } = arrange({
+          state,
+          engine,
+          player,
+          other,
+        });
+        const before = structuredClone(state);
+
+        expect(() =>
+          engine.moveBuilding(state, actorId ?? player.id, cardId, to),
+        ).toThrow(message);
+
+        expect(state).toEqual(before);
+      },
+    );
+
+    it("is free by default", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.movesPerTurn = 1;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(to.house).toBe(house);
+      expect(state.turn!.cardsPlayed).toBe(0);
+      expect(state.turn!.playerId).toBe(player.id);
+    });
+
+    it("costs a play when wildcardFlipCountsAsMove is on", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.wildcardFlipCountsAsMove = true;
+      state.settings.movesPerTurn = 3;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(to.house).toBe(house);
+      expect(state.turn!.cardsPlayed).toBe(1);
+      expect(state.turn!.playerId).toBe(player.id);
+    });
+
+    it("passes the turn on when the move was the last play", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.wildcardFlipCountsAsMove = true;
+      state.settings.movesPerTurn = 1;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      const to = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(to.house).toBe(house);
+      expect(state.turn!.playerId).not.toBe(player.id);
+    });
+
+    it("with the setting on and no plays left, the move is rejected", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.wildcardFlipCountsAsMove = true;
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      placeCompleteSet(player, PropertyColor.Green);
+      state.turn!.cardsPlayed = state.settings.movesPerTurn;
+      const before = structuredClone(state);
+
+      expect(() =>
+        engine.moveBuilding(
+          state,
+          player.id,
+          from.house!.id,
+          toSet(PropertyColor.Green),
+        ),
+      ).toThrow("Already played maximum cards this turn");
+
+      expect(state).toEqual(before);
+    });
+
+    it("picks the first eligible set when the player owns two complete sets of the color", () => {
+      const { state, engine } = startTestGame(2);
+      expect(state.settings.allowDuplicateSets).toBe(true);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      const first = placeCompleteSet(player, PropertyColor.Green);
+      const second = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(first.house).toBe(house);
+      expect(second.house).toBeNull();
+    });
+
+    it("skips same-color sets that are incomplete or cannot take the stack", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
+      player.properties.push({
+        color: PropertyColor.Green,
+        cards: [
+          {
+            id: "mb_skip_partial",
+            type: CardType.Property,
+            value: 4,
+            colors: [PropertyColor.Green],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+      const hasHouse = placeCompleteSet(player, PropertyColor.Green, {
+        house: true,
+      });
+      const free = placeCompleteSet(player, PropertyColor.Green);
+      const house = from.house!;
+
+      engine.moveBuilding(
+        state,
+        player.id,
+        house.id,
+        toSet(PropertyColor.Green),
+      );
+
+      expect(free.house).toBe(house);
+      expect(hasHouse.house).not.toBe(house);
+    });
+
+    describe("with a money goal", () => {
+      it("banking a stack can win a money-goal game", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+          hotel: true,
+        });
+
+        engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("does not pass the turn on after a winning move that cost a play", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        state.settings.wildcardFlipCountsAsMove = true;
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+          hotel: true,
+        });
+
+        engine.moveBuilding(state, player.id, from.house!.id, toBank);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.turn!.playerId).toBe(player.id);
+      });
+
+      it("banking a stack that stays short of the goal plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+        });
+
+        engine.moveBuilding(state, player.id, from.house!.id, toBank);
+
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
     });
   });
 
