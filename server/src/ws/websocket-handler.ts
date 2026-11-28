@@ -510,6 +510,7 @@ export function createWebSocketHandlers(
     const turnPlayerBefore = game.turn?.playerId;
     roomManager.getEngine().playCardToBank(game, playerId, cardId);
     sendStateToAll(roomCode);
+    checkGameEnd(roomCode);
     checkTurnChanged(roomCode, turnPlayerBefore);
     checkBotTurn(roomCode);
   }
