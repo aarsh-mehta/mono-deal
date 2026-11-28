@@ -271,6 +271,12 @@ export const hi: Translations = {
     requireHouseBeforeHotelHint: "होटल जोड़ने से पहले पूरे सेट पर मकान रखना होगा",
     drawCardsPerTurn: "हर बारी में उठाए कार्ड",
     drawCardsPerTurnHint: "हर बारी की शुरुआत में उठाए जाने वाले कार्ड (हाथ खाली हो तो हमेशा 5)",
+    moneyGoal: "पैसे का लक्ष्य",
+    moneyGoalHint:
+      "सेट नियम के साथ-साथ, जो खिलाड़ी सबसे पहले बैंक में इतनी रकम जमा कर ले वही जीतता है। डिफ़ॉल्ट रूप से बंद।",
+    deckCount: "डेक",
+    deckCountHint:
+      "कितने पूरे डेक एक साथ फेंटे जाते हैं। ज़्यादा कार्ड, लंबा खेल।",
     ruleSet: "नियम सेट",
     customRuleSet: "अपना नियम सेट",
     saveAsRuleSet: "मौजूदा को नियम सेट के रूप में सेव करें",

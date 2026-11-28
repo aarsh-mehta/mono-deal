@@ -272,6 +272,12 @@ export const fil: Translations = {
     drawCardsPerTurn: "Kard na Bubunutin kada Turn",
     drawCardsPerTurnHint:
       "Kard na bubunutin sa simula ng bawat turn (laging 5 kapag walang laman ang kamay)",
+    moneyGoal: "Layunin sa Pera",
+    moneyGoalHint:
+      "Ang unang manlalaro na makaipon ng ganito sa bangko ang mananalo, kasabay ng patakaran sa mga set. Naka-off bilang default.",
+    deckCount: "Bilang ng Deck",
+    deckCountHint:
+      "Ilang kumpletong deck ang pinaghahalo. Mas maraming kard, mas mahabang laro.",
     ruleSet: "Set ng Patakaran",
     customRuleSet: "Sariling Set ng Patakaran",
     saveAsRuleSet: "I-save ang kasalukuyan bilang Set ng Patakaran",

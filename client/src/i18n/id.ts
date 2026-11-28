@@ -270,6 +270,12 @@ export const id: Translations = {
     requireHouseBeforeHotelHint: "Harus menaruh rumah di set lengkap sebelum menambah hotel",
     drawCardsPerTurn: "Kartu Diambil per Giliran",
     drawCardsPerTurnHint: "Kartu yang diambil di awal tiap giliran (tangan kosong selalu ambil 5)",
+    moneyGoal: "Target Uang",
+    moneyGoalHint:
+      "Pemain pertama yang menabung sebanyak ini di bank menang, di samping aturan set. Nonaktif secara default.",
+    deckCount: "Jumlah Dek",
+    deckCountHint:
+      "Berapa dek penuh yang dikocok bersama. Lebih banyak kartu, permainan lebih lama.",
     ruleSet: "Set Aturan",
     customRuleSet: "Set Aturan Kustom",
     saveAsRuleSet: "Simpan yang sekarang sebagai Set Aturan",

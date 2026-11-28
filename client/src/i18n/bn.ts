@@ -268,6 +268,12 @@ export const bn: Translations = {
     requireHouseBeforeHotelHint: "হোটেল বসানোর আগে সম্পূর্ণ সেটে একটি বাড়ি রাখতে হবে",
     drawCardsPerTurn: "প্রতি পালায় তোলা কার্ড",
     drawCardsPerTurnHint: "প্রতি পালার শুরুতে তোলা কার্ড (হাত খালি থাকলে সবসময় 5)",
+    moneyGoal: "টাকার লক্ষ্য",
+    moneyGoalHint:
+      "সেট নিয়মের পাশাপাশি, যে খেলোয়াড় প্রথমে ব্যাংকে এই পরিমাণ জমা করবে সে জিতবে। ডিফল্টে বন্ধ।",
+    deckCount: "ডেক সংখ্যা",
+    deckCountHint:
+      "কয়টি পূর্ণ ডেক একসাথে মেশানো হবে। কার্ড বেশি, খেলা দীর্ঘ।",
     ruleSet: "নিয়মের সেট",
     customRuleSet: "নিজের নিয়মের সেট",
     saveAsRuleSet: "বর্তমানটি নিয়মের সেট হিসেবে সেভ করুন",

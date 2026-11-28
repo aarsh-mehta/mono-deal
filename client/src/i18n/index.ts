@@ -304,6 +304,10 @@ export interface Translations {
     requireHouseBeforeHotelHint: string;
     drawCardsPerTurn: string;
     drawCardsPerTurnHint: string;
+    moneyGoal: string;
+    moneyGoalHint: string;
+    deckCount: string;
+    deckCountHint: string;
     ruleSet: string;
     customRuleSet: string;
     saveAsRuleSet: string;

@@ -268,6 +268,12 @@ export const es: Translations = {
       "Debes colocar una casa en un set completo antes de agregar un hotel",
     drawCardsPerTurn: "Cartas Robadas por Turno",
     drawCardsPerTurnHint: "Cartas robadas al inicio de cada turno (mano vacía siempre roba 5)",
+    moneyGoal: "Meta de Dinero",
+    moneyGoalHint:
+      "El primer jugador que tenga esta cantidad en el banco gana, junto con la regla de sets. Desactivado por defecto.",
+    deckCount: "Mazos",
+    deckCountHint:
+      "Cuántos mazos completos se barajan juntos. Más cartas, partidas más largas.",
     ruleSet: "Conjunto de reglas",
     customRuleSet: "Conjunto de reglas personalizado",
     saveAsRuleSet: "Guardar actual como conjunto de reglas",

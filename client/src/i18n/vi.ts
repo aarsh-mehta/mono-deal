@@ -268,6 +268,12 @@ export const vi: Translations = {
     requireHouseBeforeHotelHint: "Phải đặt nhà lên bộ hoàn chỉnh trước khi thêm khách sạn",
     drawCardsPerTurn: "Số lá rút mỗi lượt",
     drawCardsPerTurnHint: "Số lá rút đầu mỗi lượt (tay trống luôn rút 5)",
+    moneyGoal: "Mục tiêu tiền",
+    moneyGoalHint:
+      "Người chơi đầu tiên gửi đủ số tiền này vào ngân hàng sẽ thắng, bên cạnh luật số bộ. Mặc định tắt.",
+    deckCount: "Số cỗ bài",
+    deckCountHint:
+      "Số cỗ bài đầy đủ được xáo chung. Nhiều lá hơn, ván dài hơn.",
     ruleSet: "Bộ luật",
     customRuleSet: "Bộ luật tuỳ chỉnh",
     saveAsRuleSet: "Lưu hiện tại thành bộ luật",

@@ -268,6 +268,12 @@ export const ar: Translations = {
     requireHouseBeforeHotelHint: "يجب وضع منزل على مجموعة كاملة قبل إضافة فندق",
     drawCardsPerTurn: "البطاقات المسحوبة كل دور",
     drawCardsPerTurnHint: "البطاقات المسحوبة في بداية كل دور (اليد الفارغة تسحب 5 دائماً)",
+    moneyGoal: "هدف المال",
+    moneyGoalHint:
+      "أول لاعب يضع هذا المبلغ في البنك يفوز، إلى جانب قاعدة المجموعات. معطّل افتراضياً.",
+    deckCount: "عدد الرزم",
+    deckCountHint:
+      "عدد الرزم الكاملة التي تُخلط معاً. بطاقات أكثر، ولعبة أطول.",
     ruleSet: "مجموعة القواعد",
     customRuleSet: "مجموعة قواعد مخصصة",
     saveAsRuleSet: "احفظ الحالية كمجموعة قواعد",

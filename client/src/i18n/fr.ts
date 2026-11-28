@@ -270,6 +270,12 @@ export const fr: Translations = {
       "Il faut poser une maison sur une série complète avant d'ajouter un hôtel",
     drawCardsPerTurn: "Cartes piochées par tour",
     drawCardsPerTurnHint: "Cartes piochées au début de chaque tour (main vide : toujours 5)",
+    moneyGoal: "Objectif d'argent",
+    moneyGoalHint:
+      "Le premier joueur à avoir cette somme en banque gagne, en plus de la règle des séries. Désactivé par défaut.",
+    deckCount: "Jeux de cartes",
+    deckCountHint:
+      "Combien de jeux complets sont mélangés ensemble. Plus de cartes, parties plus longues.",
     ruleSet: "Jeu de règles",
     customRuleSet: "Jeu de règles personnalisé",
     saveAsRuleSet: "Enregistrer comme jeu de règles",

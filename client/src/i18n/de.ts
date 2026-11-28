@@ -273,6 +273,12 @@ export const de: Translations = {
     drawCardsPerTurn: "Karten pro Zug ziehen",
     drawCardsPerTurnHint:
       "Karten, die zu Beginn jedes Zugs gezogen werden (leere Hand zieht immer 5)",
+    moneyGoal: "Geldziel",
+    moneyGoalHint:
+      "Wer zuerst so viel auf der Bank hat, gewinnt – zusätzlich zur Satzregel. Standardmäßig aus.",
+    deckCount: "Kartendecks",
+    deckCountHint:
+      "Wie viele komplette Decks zusammen gemischt werden. Mehr Karten, längere Spiele.",
     ruleSet: "Regelsatz",
     customRuleSet: "Eigener Regelsatz",
     saveAsRuleSet: "Aktuellen als Regelsatz speichern",

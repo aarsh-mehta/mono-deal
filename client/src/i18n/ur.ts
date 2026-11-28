@@ -270,6 +270,12 @@ export const ur: Translations = {
     requireHouseBeforeHotelHint: "ہوٹل رکھنے سے پہلے مکمل سیٹ پر مکان رکھنا ہوگا",
     drawCardsPerTurn: "ہر باری میں اٹھائے گئے کارڈ",
     drawCardsPerTurnHint: "ہر باری کے آغاز پر اٹھائے جانے والے کارڈ (ہاتھ خالی ہو تو ہمیشہ 5)",
+    moneyGoal: "رقم کا ہدف",
+    moneyGoalHint:
+      "سیٹ کے اصول کے ساتھ، جو کھلاڑی سب سے پہلے بینک میں اتنی رقم جمع کر لے وہ جیت جاتا ہے۔ بطورِ ڈیفالٹ بند۔",
+    deckCount: "ڈیک",
+    deckCountHint:
+      "کتنے مکمل ڈیک ایک ساتھ پھینٹے جاتے ہیں۔ زیادہ کارڈ، لمبا کھیل۔",
     ruleSet: "قواعد کا سیٹ",
     customRuleSet: "اپنا قواعد سیٹ",
     saveAsRuleSet: "موجودہ کو قواعد سیٹ کے طور پر محفوظ کریں",

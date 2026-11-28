@@ -54,6 +54,10 @@ export interface GameSettings {
   setsToWin: number;
   requireHouseBeforeHotel: boolean;
   drawCardsPerTurn: number;
+  /** Bank total (in M) that wins the game outright. 0 turns the objective off. */
+  moneyGoal: number;
+  /** Number of full decks shuffled together (1-4). Not the draw-pile size. */
+  deckCount: number;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -66,6 +70,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   setsToWin: 3,
   requireHouseBeforeHotel: true,
   drawCardsPerTurn: 2,
+  moneyGoal: 0,
+  deckCount: 1,
 };
 
 export interface SettingsRuleSet {
@@ -119,6 +125,8 @@ export const BUILT_IN_RULE_SETS: SettingsRuleSet[] = [
       setsToWin: 5,
       requireHouseBeforeHotel: false,
       drawCardsPerTurn: 5,
+      moneyGoal: 0,
+      deckCount: 1,
     },
     builtIn: true,
   },
@@ -127,7 +135,13 @@ export const BUILT_IN_RULE_SETS: SettingsRuleSet[] = [
 export function getCustomRuleSets(): SettingsRuleSet[] {
   try {
     const raw = localStorage.getItem("customSettingsRuleSets") || localStorage.getItem("customSettingsProfiles");
-    return raw ? JSON.parse(raw) : [];
+    const ruleSets: SettingsRuleSet[] = raw ? JSON.parse(raw) : [];
+    // Rule sets saved before an option existed lack its key; fill it from the
+    // defaults so they still match, and apply, as a complete settings object.
+    return ruleSets.map((rs) => ({
+      ...rs,
+      settings: { ...DEFAULT_SETTINGS, ...rs.settings },
+    }));
   } catch {
     return [];
   }
@@ -151,6 +165,8 @@ export function settingsMatchRuleSet(
     "setsToWin",
     "requireHouseBeforeHotel",
     "drawCardsPerTurn",
+    "moneyGoal",
+    "deckCount",
   ];
   return keys.every((k) => settings[k] === ruleSet.settings[k]);
 }

@@ -270,6 +270,12 @@ export const ptBR: Translations = {
       "É preciso colocar uma casa em um conjunto completo antes de adicionar um hotel",
     drawCardsPerTurn: "Cartas compradas por turno",
     drawCardsPerTurnHint: "Cartas compradas no início de cada turno (mão vazia sempre compra 5)",
+    moneyGoal: "Meta de dinheiro",
+    moneyGoalHint:
+      "O primeiro jogador a juntar essa quantia no banco vence, além da regra dos conjuntos. Desativado por padrão.",
+    deckCount: "Baralhos",
+    deckCountHint:
+      "Quantos baralhos completos são embaralhados juntos. Mais cartas, partidas mais longas.",
     ruleSet: "Conjunto de regras",
     customRuleSet: "Conjunto de regras personalizado",
     saveAsRuleSet: "Salvar o atual como conjunto de regras",

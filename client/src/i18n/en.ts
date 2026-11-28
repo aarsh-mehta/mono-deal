@@ -265,6 +265,12 @@ export const en: Translations = {
     requireHouseBeforeHotelHint: "Must place a house on a complete set before adding a hotel",
     drawCardsPerTurn: "Cards Drawn per Turn",
     drawCardsPerTurnHint: "Cards drawn at the start of each turn (empty hand always draws 5)",
+    moneyGoal: "Money goal",
+    moneyGoalHint:
+      "First player to bank this much wins, alongside the sets rule. Off by default.",
+    deckCount: "Decks",
+    deckCountHint:
+      "How many full decks are shuffled together. More cards, longer games.",
     ruleSet: "Rule Set",
     customRuleSet: "Custom Rule Set",
     saveAsRuleSet: "Save current as Rule Set",
