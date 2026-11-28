@@ -9,6 +9,7 @@ import {
 } from "../models/types.ts";
 import { RoomManager } from "../rooms/room-manager.ts";
 import { BotPlayer } from "../engine/bot.ts";
+import { createBotDriver } from "../engine/bot-driver.ts";
 import { getRandomBotName } from "../utils/bot-names.ts";
 import { devTools } from "../dev-tools.ts";
 import { NoticeService } from "../notice.ts";
@@ -675,10 +676,16 @@ export function createWebSocketHandlers(
     checkBotTurn(roomCode);
   }
 
-  const botPlayer = new BotPlayer(roomManager.getEngine());
-
-  const botTurnLocks = new Map<string, boolean>();
-  const pendingBotChecks = new Set<string>();
+  const botDriver = createBotDriver({
+    getRoom: (code) => roomManager.getRoom(code),
+    engine: roomManager.getEngine(),
+    bot: new BotPlayer(roomManager.getEngine()),
+    onChange: (code) => {
+      sendStateToAll(code);
+      checkGameEnd(code);
+    },
+  });
+  const checkBotTurn = botDriver.check;
 
   function handleAddBot(ws: GameWebSocket): void {
     const { roomCode } = ws.data;
@@ -725,179 +732,6 @@ export function createWebSocketHandlers(
       payload: { playerId: playerIdToRemove },
     });
     sendStateToAll(roomCode);
-  }
-
-  async function checkBotTurn(roomCode: string): Promise<void> {
-    if (botTurnLocks.get(roomCode)) {
-      pendingBotChecks.add(roomCode);
-      return;
-    }
-    botTurnLocks.set(roomCode, true);
-
-    try {
-      await runBotTurnLoop(roomCode);
-    } finally {
-      botTurnLocks.delete(roomCode);
-      if (pendingBotChecks.has(roomCode)) {
-        pendingBotChecks.delete(roomCode);
-        checkBotTurn(roomCode);
-      }
-    }
-  }
-
-  async function runBotTurnLoop(roomCode: string): Promise<void> {
-    const MAX_ITERATIONS = 50;
-
-    for (let i = 0; i < MAX_ITERATIONS; i++) {
-      const game = roomManager.getRoom(roomCode);
-      if (!game || game.phase !== GamePhase.Playing) return;
-
-      if (
-        game.turn?.pendingWildcardAssignments &&
-        game.turn.pendingWildcardAssignments.length > 0
-      ) {
-        const assignment = game.turn.pendingWildcardAssignments[0]!;
-        const bot = game.players.find((p) => p.id === assignment.playerId);
-        if (bot?.isBot) {
-          const botSpeed = game.settings?.botSpeed ?? "normal";
-          if (botSpeed !== "instant") {
-            const baseDelay = Math.max(
-              600,
-              1800 -
-                (game.players.filter((p) => p.connected).length - 2) * 300,
-            );
-            let delay = baseDelay + Math.random() * 600;
-            if (botSpeed === "slow") delay *= 2;
-            if (botSpeed === "fast") delay *= 0.5;
-            await new Promise((resolve) => setTimeout(resolve, delay));
-          }
-
-          if (game.phase !== GamePhase.Playing) return;
-
-          const color = assignment.availableColors[0];
-          if (color) {
-            try {
-              roomManager
-                .getEngine()
-                .assignReceivedWildcard(game, bot.id, assignment.cardId, color);
-              sendStateToAll(roomCode);
-              checkGameEnd(roomCode);
-            } catch (e) {
-              console.error(`[Bot] wildcard assignment failed for ${bot.name}:`, e);
-            }
-          }
-          continue;
-        }
-        return;
-      }
-
-      if (game.turn?.pendingAction) {
-        const action = game.turn.pendingAction;
-        const playerCount = game.players.filter((p) => p.connected).length;
-
-        let botsToRespond = action.targetPlayerIds
-          .filter((pid) => !action.respondedPlayerIds.includes(pid))
-          .map((pid) => game.players.find((pl) => pl.id === pid))
-          .filter((p) => p?.isBot);
-
-        if (action.justSayNoChain && botsToRespond.length === 0) {
-          const chainTargetId = action.justSayNoChain.targetPlayerId;
-
-          const sourcePlayer = game.players.find(
-            (p) => p.id === action.sourcePlayerId,
-          );
-          if (sourcePlayer?.isBot && sourcePlayer.id !== chainTargetId) {
-            botsToRespond = [sourcePlayer];
-          }
-
-          if (botsToRespond.length === 0) {
-            const initiatorId = action.justSayNoChain.initiatorTargetId;
-            const botTarget = game.players.find(
-              (p) => p.id === initiatorId && p.isBot && p.id !== chainTargetId,
-            );
-            if (botTarget) {
-              botsToRespond = [botTarget];
-            }
-          }
-        }
-
-        if (botsToRespond.length === 0) return;
-
-        for (const bot of botsToRespond) {
-          if (!bot) continue;
-          if (game.phase !== GamePhase.Playing) return;
-
-          const botSpeed = game.settings?.botSpeed ?? "normal";
-          if (botSpeed !== "instant") {
-            const baseDelay = Math.max(600, 1800 - (playerCount - 2) * 300);
-            let delay = baseDelay + Math.random() * 600;
-            if (botSpeed === "slow") delay *= 2;
-            if (botSpeed === "fast") delay *= 0.5;
-            await new Promise((resolve) => setTimeout(resolve, delay));
-          }
-
-          if (game.phase !== GamePhase.Playing) return;
-
-          try {
-            botPlayer.respondToAction(game, bot.id);
-          } catch (e) {
-            console.error(`[Bot] respondToAction failed for ${bot.name}:`, e);
-            try {
-              roomManager.getEngine().respondAcceptAction(game, bot.id);
-            } catch {}
-          }
-
-          // Safety: if pending action still exists and this bot still hasn't
-          // responded, force-accept to prevent stuck turns
-          const currentAction = game.turn?.pendingAction;
-          if (
-            currentAction &&
-            !currentAction.respondedPlayerIds.includes(bot.id) &&
-            currentAction.targetPlayerIds.includes(bot.id)
-          ) {
-            console.warn(`[Bot] ${bot.name} failed to respond, force-accepting`);
-            try {
-              roomManager.getEngine().respondAcceptAction(game, bot.id);
-            } catch {}
-          }
-
-          sendStateToAll(roomCode);
-          checkGameEnd(roomCode);
-        }
-
-        continue;
-      }
-
-      const currentPlayer = game.players[game.currentPlayerIndex];
-      if (!currentPlayer?.isBot) return;
-
-      const botSpeed = game.settings?.botSpeed ?? "normal";
-      if (botSpeed !== "instant") {
-        const playerCount = game.players.filter((p) => p.connected).length;
-        const baseDelay = Math.max(400, 1000 - (playerCount - 2) * 150);
-        let initialDelay = baseDelay + Math.random() * 300;
-        if (botSpeed === "slow") initialDelay *= 2;
-        if (botSpeed === "fast") initialDelay *= 0.5;
-        await new Promise((resolve) => setTimeout(resolve, initialDelay));
-      }
-
-      if (game.phase !== GamePhase.Playing) return;
-
-      try {
-        await botPlayer.playTurnAsync(game, currentPlayer.id, () => {
-          sendStateToAll(roomCode);
-          checkGameEnd(roomCode);
-        });
-      } catch (e) {
-        console.error(`[Bot] playTurnAsync failed for ${currentPlayer.name}:`, e);
-        try {
-          roomManager.getEngine().endTurn(game, currentPlayer.id);
-        } catch {}
-      }
-
-      sendStateToAll(roomCode);
-      checkGameEnd(roomCode);
-    }
   }
 
   function checkTurnChanged(
@@ -1254,7 +1088,7 @@ export function createWebSocketHandlers(
      * A bot turn is a running async loop, not game state, so it does not
      * survive a restart: a room whose snapshot caught it on a bot's turn comes
      * back frozen. Harmless to call for a room whose turn belongs to a human —
-     * runBotTurnLoop checks and returns.
+     * the bot driver checks and returns.
      */
     resumeBotTurns(roomCodes: string[]): void {
       for (const code of roomCodes) {
