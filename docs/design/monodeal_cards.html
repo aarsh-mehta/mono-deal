@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monopoly Deal (Monodeal) – Digital Card Set</title>
+<style>
+:root{
+  --brown:#8b4a2b; --lblue:#aee1f7; --pink:#d6338f; --orange:#f5921e; --red:#e8202a;
+  --yellow:#f6e817; --green:#22a85a; --dblue:#1e6fc0; --rail:#111; --util:#c9e4c5;
+  --ink:#1a1a2e; --card:#f3f6fa; --line:#2b2b5a;
+  --font: "Helvetica Neue", Arial, sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:#e9ecf1;color:var(--ink)}
+header{padding:28px 32px 12px}
+h1{margin:0 0 4px;font-size:28px}
+header p{margin:0;color:#555;font-size:14px}
+nav{position:sticky;top:0;z-index:5;background:#e9ecf1ee;backdrop-filter:blur(6px);padding:10px 32px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #d3d8e0}
+nav button{border:1px solid #b8c0cc;background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer}
+nav button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+nav .sp{flex:1}
+section{padding:18px 32px}
+section h2{font-size:18px;margin:12px 0 4px;border-bottom:2px solid var(--ink);padding-bottom:4px}
+section .note{font-size:13px;color:#555;margin:0 0 12px}
+.grid{display:flex;flex-wrap:wrap;gap:16px}
+.group{margin:0 0 10px;width:100%}
+.group h3{font-size:14px;margin:10px 0 8px;text-transform:uppercase;letter-spacing:.05em;color:#444}
+
+/* ---------- unified card system ---------- */
+.card{--W:220px;--H:370px;position:relative;width:var(--W);height:var(--H);border-radius:16px;background:var(--edge,#fff);border:1.5px solid #9aa3b2;box-shadow:0 2px 6px #0003;overflow:hidden;flex:none;color:#1b1b2b;font-family:"Futura","Century Gothic","Trebuchet MS",var(--font)}
+.card .cap{position:absolute;bottom:13px;left:0;right:0;text-align:center;font-size:7px;color:#666;z-index:2}
+.mm{font-weight:700;white-space:nowrap}
+.mm small{font-size:.58em;margin-left:1px}
+.ico{display:inline-block;width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.12em}
+.badge{position:absolute;width:44px;height:44px;border-radius:50%;background:#fff;border:1.5px solid #2b2b5a;display:flex;align-items:center;justify-content:center;font-size:17px;z-index:4}
+.badge.tl{top:14px;left:14px}
+.badge.br{bottom:14px;right:14px}
+.badge.red{border:2.5px solid #d33}
+
+/* fanned rent icon */
+.fan{position:relative;width:40px;height:42px;flex:none}
+.fan i{position:absolute;right:3px;bottom:2px;width:26px;height:32px;border:1.5px solid #222;border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;font:700 14px var(--font);font-style:normal;transform-origin:100% 100%;overflow:hidden}
+.fan i::before{content:"";position:absolute;top:0;left:0;right:0;height:8px;background:var(--c)}
+.fan i b{margin-top:6px}
+
+/* ---- property ---- */
+.prop{--edge:#fff}
+.prop .inner{position:absolute;inset:10px;border:1px solid #2b2b5a;border-radius:7px}
+.banner{position:absolute;top:30px;left:24px;right:24px;height:62px;display:flex;align-items:center;justify-content:center;text-align:center;gap:6px;border:1px solid #0004;font-weight:800;line-height:1.1;letter-spacing:.01em;padding:0 40px;font-size:13px}
+.prop .banner.long{font-size:10.5px;padding:0 36px}
+.banner .ico{font-size:20px}
+.prop .badge.tl{top:20px;left:18px}
+.rentbox{position:absolute;top:132px;left:24px;right:22px}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;font-size:9px;color:#35477a;margin-bottom:6px;line-height:1.2;font-family:var(--font)}
+.hd b{font-size:22px;color:#1b1b2b;letter-spacing:.04em;font-weight:500}
+.row{display:flex;align-items:center;gap:6px;height:46px;font-size:18px}
+.row .lead{flex:1;border-bottom:1.5px dotted #556;height:1px;transform:translateY(6px)}
+.row .full{font-size:11px;font-weight:800;letter-spacing:.01em;white-space:nowrap}
+.rail-rows .row{height:42px}
+
+/* ---- wild: one shared rent table, B-colour half printed upside-down ---- */
+.wild{--edge:#fff}
+.wild .banner{left:24px;right:24px;height:64px;flex-direction:column;gap:2px;padding:0 4px}
+.wild .banner span{white-space:nowrap;text-align:center}
+.wild .banner.top{top:26px}
+.wild .banner.bot{bottom:26px;top:auto;transform:rotate(180deg)}
+.wild .banner .t1{font-size:11px;font-weight:800;display:flex;align-items:center;gap:4px;letter-spacing:.03em}
+.wild .banner .t2{font-size:22px;font-weight:800;line-height:1}
+.wild .banner .t3{font-size:8.5px;font-weight:600;opacity:.85}
+.wild .badge{width:46px;height:46px;font-size:18px}
+.wild .badge.tl{top:14px;left:10px}
+.wild .badge.br{bottom:14px;right:10px}
+.wild .table{position:absolute;top:104px;left:16px;right:16px;font-family:var(--font)}
+.wild .rt{font-size:17px;font-weight:500;letter-spacing:.04em;text-align:right;height:22px;padding-right:6px}
+.wild .rt.inv{transform:rotate(180deg);text-align:right;margin-top:2px}
+.wild .wrow{display:grid;grid-template-columns:1fr 1fr;height:28px;align-items:center}
+.wild .cell{display:flex;align-items:center;gap:2px;font-size:10.5px;min-width:0;overflow:hidden}
+.wild .cell .mm small{font-size:.55em}
+.wild .cell.l{transform:rotate(180deg);padding-right:1px}
+.wild .cell.r{padding-left:1px}
+.wild .cell .lead{flex:1;border-bottom:1.5px dotted #556;height:1px;transform:translateY(4px);min-width:4px}
+.wild .cell .full{font-size:6px;font-weight:800;white-space:nowrap}
+.wild .fan{width:24px;height:28px;margin:0}
+.wild .fan i{width:17px;height:21px;font-size:9px;right:1px}
+.wild .fan i::before{height:6px}
+.wild .fan i b{margin-top:5px}
+
+.multi{--edge:#fff}
+.multi .stack{position:absolute;top:22px;left:20px;right:20px}
+.multi .rainbow{display:flex;height:24px;gap:1px;background:#111;padding:1px;border:1px solid #111}
+.multi .rainbow i{flex:1}
+.multi .ttl{margin:3px 0;border:2px solid #111;outline:1px solid #111;outline-offset:2px;background:#fff;text-align:center;font-weight:800;font-size:12.5px;padding:6px 0;letter-spacing:0;white-space:nowrap}
+.multi .hat{position:absolute;top:122px;left:0;right:0;display:flex;justify-content:center;font-size:120px;color:#1b1b2b}
+.multi p{position:absolute;bottom:36px;left:22px;right:22px;font-size:12px;text-align:center;margin:0;line-height:1.35;font-family:var(--font)}
+.multi .inner{position:absolute;inset:10px;border:1px solid #2b2b5a;border-radius:7px}
+
+/* ---- action / rent / money: coloured panel on a pale edge ---- */
+.act,.money{--edge:#fff}
+.frame{position:absolute;inset:9px;background:var(--bg);border:1.5px solid #222;border-radius:5px}
+.frame::before{content:"";position:absolute;inset:3px;border:8px solid transparent;border-image:repeating-linear-gradient(90deg,#2a2a2a 0 1.5px,transparent 1.5px 3.5px) 8;opacity:.5}
+.frame::after{content:"";position:absolute;inset:13px;border:1.5px solid #222;border-radius:2px}
+.act .title{position:absolute;top:46px;left:0;right:0;text-align:center;font-weight:800;font-size:14px;letter-spacing:.02em;z-index:2}
+.circle{position:absolute;top:78px;left:35px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#f4f6fc,#d6dcee);border:4px solid #111;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;z-index:2}
+.circle b{font-size:20px;line-height:1.02;font-weight:800;text-transform:uppercase;position:relative;z-index:1}
+.circle .ico{font-size:30px;margin-bottom:4px;position:relative;z-index:1}
+.circle svg.big{width:84px;height:68px;margin-bottom:2px}
+.circle .passgo{display:flex;flex-direction:column;align-items:center;line-height:1}
+.circle .passgo small{font-size:19px;font-weight:800}
+.circle .passgo em{font-style:normal;font-size:36px;font-weight:800;border:3px solid #111;padding:0 6px;margin:2px 0 4px;line-height:1.05}
+.circle .passgo svg{width:64px;height:14px}
+.circle.split{background:linear-gradient(180deg,var(--a) 0 50%,var(--b) 50% 100%)}
+.circle.split b,.circle.all b{font-size:30px;font-weight:900}
+.circle.split::after,.circle.all::after{content:"";position:absolute;inset:20px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#f4f6fc,#d6dcee);z-index:0}
+.circle.all{background:conic-gradient(from 20deg,#111 0 9%,#cde 9% 18%,#8b4a2b 18% 27%,#aee1f7 27% 36%,#d6338f 36% 45%,#f5921e 45% 54%,#e8202a 54% 63%,#f6e817 63% 72%,#22a85a 72% 81%,#1e6fc0 81% 90%,#111 90% 100%)}
+.act .desc{position:absolute;top:236px;left:34px;right:34px;text-align:center;font-size:11px;line-height:1.3;z-index:2;font-family:var(--font);color:#222}
+.act .desc em{display:block;font-style:normal;font-size:9px;margin-top:3px}
+.act .badge,.money .badge{z-index:4}
+.money .circle{top:100px;left:34px;width:152px;height:152px;font-size:54px;flex-direction:row;background:#ffffff30;border:2px solid #111;box-shadow:0 0 0 4px #ffffff30 inset}
+.money .circle .mm{font-size:1em;font-weight:800}
+
+/* ---------- table ---------- */
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th,td{border:1px solid #d3d8e0;padding:6px 8px;text-align:left}
+th{background:#f1f3f7;position:sticky;top:46px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #0004;vertical-align:-1px;margin-right:6px}
+.tools{display:flex;gap:8px;margin:0 0 10px}
+.tools button{border:1px solid #b8c0cc;background:#fff;border-radius:6px;padding:6px 12px;font-size:13px;cursor:pointer}
+.hide{display:none!important}
+@media print{nav,.tools{display:none}body{background:#fff}.card{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Monopoly Deal (Monodeal) – Digital Card Set</h1>
+  <p>All card faces transcribed from the supplied photographs. Currency shown as M (millions), as printed on the cards.</p>
+</header>
+<nav id="nav"></nav>
+<main id="main"></main>
+
+<script>
+/* ===================== DATA ===================== */
+const COLORS = {
+  brown:{n:'Brown',c:'#8b4a2b',tx:'#fff'}, lblue:{n:'Light Blue',c:'#aee1f7',tx:'#111'},
+  pink:{n:'Pink',c:'#d6338f',tx:'#111'}, orange:{n:'Orange',c:'#f5921e',tx:'#111'},
+  red:{n:'Red',c:'#e8202a',tx:'#111'}, yellow:{n:'Yellow',c:'#f6e817',tx:'#111'},
+  green:{n:'Green',c:'#22a85a',tx:'#111'}, dblue:{n:'Dark Blue',c:'#1e6fc0',tx:'#fff'},
+  rail:{n:'Railroad',c:'#111',tx:'#fff'}, util:{n:'Utility',c:'#c9e4c5',tx:'#111'}
+};
+
+/* property sets: value, rent ladder (index = cards owned-1; last = full set) */
+const SETS = {
+  brown:{value:1, rent:[1,2], cards:['Baltic|Avenue','Mediterranean|Avenue']},
+  lblue:{value:1, rent:[1,2,3], cards:['Connecticut|Avenue','Oriental|Avenue','Vermont|Avenue']},
+  pink:{value:2, rent:[1,2,4], cards:['St. Charles|Place','Virginia|Avenue','States|Avenue']},
+  orange:{value:2, rent:[1,3,5], cards:['New York|Avenue','St. James|Place','Tennessee|Avenue']},
+  red:{value:3, rent:[2,3,6], cards:['Kentucky|Avenue','Indiana|Avenue','Illinois|Avenue']},
+  yellow:{value:3, rent:[2,4,6], cards:['Ventnor|Avenue','Marvin|Gardens','Atlantic|Avenue']},
+  green:{value:4, rent:[2,4,7], cards:['North|Carolina Avenue','Pacific|Avenue','Pennsylvania|Avenue']},
+  dblue:{value:4, rent:[3,8], cards:['Boardwalk','Park|Place']},
+  rail:{value:2, rent:[1,2,3,4], cards:['Short|Line','B. & O.|Railroad','Reading|Railroad','Pennsylvania|Railroad']},
+  util:{value:2, rent:[1,2], cards:['Water|Works','Electric|Company']}
+};
+const IC = {
+  rail:'<path d="M5 16V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v9H5z"/><path d="M5 11h14M8 20l-2 2M16 20l2 2"/><circle cx="9" cy="14" r=".8"/><circle cx="15" cy="14" r=".8"/>',
+  bulb:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+  tap:'<path d="M3 8h10a3 3 0 0 1 3 3v1M3 8V6h5M16 12h5M18.5 15c0 1.5-1.3 2-1.3 3.2a1.3 1.3 0 0 0 2.6 0c0-1.2-1.3-1.7-1.3-3.2z"/>',
+  house:'<path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/>',
+  hotel:'<path d="M5 21V4h14v17M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/>',
+  cake:'<path d="M4 21h16v-7H4zM4 17.5c2 2 4-2 8 0s6 2 8 0M12 14V9M9 14v-3M15 14v-3M12 6.5v.01M9 8.5v.01M15 8.5v.01"/>',
+  arrow:'<path d="M20 12H4M10 6l-6 6 6 6"/>',
+  hat:'<path d="M8 4h8l1 11H7zM7.3 12h9.4"/><ellipse cx="12" cy="17" rx="9" ry="3"/>'
+};
+const icon = k => k?`<svg class="ico" viewBox="0 0 24 24">${IC[k]}</svg>`:'';
+const SETICON = {rail:'rail','Water|Works':'tap','Electric|Company':'bulb'};
+
+const WILD = [
+  {a:'lblue',b:'brown',value:1}, {a:'yellow',b:'red',value:3}, {a:'lblue',b:'rail',value:4},
+  {a:'util',b:'rail',value:2}, {a:'dblue',b:'green',value:4}, {a:'orange',b:'pink',value:2},
+  {a:'green',b:'rail',value:4}
+];
+
+const ACTIONS = [
+  {name:'Deal Breaker',value:5,bg:'#a99ad8',ico:'',text:'Steal a complete set of properties from any player.',sub:'(Includes any buildings.) Play into center to use.'},
+  {name:'Just Say No!',value:4,bg:'#8fb8d4',ico:'',text:'Use any time when an action card is played against you.',sub:'Play into center to use.'},
+  {name:'Sly Deal',value:3,bg:'#d3d8d2',ico:'',text:'Steal a property from the player of your choice.',sub:'(Cannot be part of a full set.) Play into center to use.'},
+  {name:'Forced Deal',value:3,bg:'#d3d8d2',ico:'',text:'Swap any property with another player.',sub:'(Cannot be part of a full set.) Play into center to use.'},
+  {name:'Debt Collector',value:3,bg:'#d3d8d2',ico:'',text:'Force any player to pay you M5m.',sub:'Play into center to use.'},
+  {name:'It’s My Birthday',value:2,bg:'#d8cfc4',ico:'cake',text:'All players give you M2m as a “gift”.',sub:'Play into center to use.'},
+  {name:'Double the|Rent!',value:1,bg:'#ddd8b8',ico:'',text:'Needs to be played with a rent card.',sub:'Play into center to use.'},
+  {name:'Pass Go',value:1,bg:'#ddd8c4',ico:'arrow',text:'Draw 2 extra cards.',sub:'Play into center to use.'},
+  {name:'House',value:3,bg:'#d3d8d2',ico:'house',text:'Add onto any full set you own to add M3m to the rent value.',sub:'(Except railroads and utilities.)'},
+  {name:'Hotel',value:4,bg:'#a9c7de',ico:'hotel',text:'Add onto any full set you own to add M4m to the rent value.',sub:'(Except railroads and utilities.)'}
+];
+
+const RENT = [
+  {name:'Rent',colors:['pink','orange'],value:1},
+  {name:'Rent',colors:['red','yellow'],value:1},
+  {name:'Rent',colors:['rail','util'],value:1},
+  {name:'Rent',colors:['green','dblue'],value:1},
+  {name:'Rent',colors:['brown','lblue'],value:1},
+  {name:'Rent',colors:'all',value:3}
+];
+
+const MONEY = [
+  {v:1,bg:'#d9dfc9'},{v:2,bg:'#d5c9cc'},{v:3,bg:'#d3dad3'},
+  {v:4,bg:'#a8c6de'},{v:5,bg:'#8f7fcf'},{v:10,bg:'#e6c35a'}
+];
+
+/* ===================== RENDER HELPERS ===================== */
+const M = v => `<span class="mm"${v>=10?' style="font-size:.82em"':''}><s>M</s>${v}<small>M</small></span>`;
+const mText = s => s.replace(/M(\d+)m/g,(_,n)=>M(n));
+const col = k => COLORS[k];
+
+function fan(n,c){
+  let h='';
+  for(let k=0;k<n;k++){
+    const d=n-1-k;
+    h+=`<i style="--c:${c};transform:rotate(${-d*13}deg) translateX(${-d*3}px)">${d===0?`<b>${n}</b>`:''}</i>`;
+  }
+  return `<span class="fan">${h}</span>`;
+}
+function rentRows(key){
+  const s=SETS[key], r=s.rent, c=col(key).c;
+  return r.map((val,i)=>{
+    const n=i+1, last=i===r.length-1;
+    return `<div class="row">${fan(n,c)}<span class="lead"></span>${last?'<span class="full">FULL SET</span>':''}${M(val)}</div>`;
+  }).join('');
+}
+const nm = n => n.replace('|','<br>');
+
+function propertyCard(key,name){
+  const s=SETS[key], c=col(key);
+  const ik = key==='rail'?'rail':SETICON[name];
+  return `<div class="card prop" data-cat="property" data-set="${key}">
+    <div class="inner"></div>
+    <div class="banner${name.split('|').some(x=>x.length>10)?' long':''}" style="background:${c.c};color:${c.tx}">${icon(ik)}<span>${nm(name).toUpperCase()}</span></div>
+    <div class="badge tl">${M(s.value)}</div>
+    <div class="rentbox ${key==='rail'?'rail-rows':''}"><div class="hd"><span>(No. of properties<br>owned in set)</span><b>RENT</b></div>${rentRows(key)}</div>
+    <div class="cap">© 1935, 2008 HASBRO</div>
+  </div>`;
+}
+function wcell(key,n,cls){
+  const r=SETS[key].rent;
+  if(n<1||n>r.length) return `<div class="cell ${cls}"></div>`;
+  const last=n===r.length;
+  return `<div class="cell ${cls}">${fan(n,col(key).c)}<span class="lead"></span>${last?'<span class="full">FULL SET</span>':''}${M(r[n-1])}</div>`;
+}
+function wbanner(key,pos){
+  const c=col(key);
+  const ik = key==='rail'?'rail':(key==='util'?'bulb':'');
+  return `<div class="banner ${pos}" style="background:${c.c};color:${c.tx}"><span class="t1">${icon(ik)}PROPERTY</span><span class="t2">WILD CARD</span><span class="t3">(Use card either way up.)</span></div>`;
+}
+function wildCard(w){
+  const la=SETS[w.a].rent.length, lb=SETS[w.b].rent.length, n=Math.max(la,lb);
+  let rows='';
+  for(let i=0;i<n;i++) rows+=`<div class="wrow">${wcell(w.b,lb-i,'l')}${wcell(w.a,i+1,'r')}</div>`;
+  return `<div class="card wild" data-cat="wild" data-set="${w.a}-${w.b}">
+    <div class="inner" style="position:absolute;inset:10px;border:1px solid #2b2b5a;border-radius:7px"></div>
+    ${wbanner(w.a,'top')}${wbanner(w.b,'bot')}
+    <div class="badge tl">${M(w.value)}</div><div class="badge br" style="transform:rotate(180deg)">${M(w.value)}</div>
+    <div class="table"><div class="rt">RENT</div>${rows}<div class="rt inv" style="text-align:right;padding-right:0;padding-left:6px;direction:rtl">RENT</div></div>
+  </div>`;
+}
+function multiWild(){
+  const rb=['brown','lblue','pink','orange','red','yellow','green','dblue','rail','util'].map(k=>`<i style="background:${col(k).c}"></i>`).join('');
+  return `<div class="card multi" data-cat="wild" data-set="multicolor"><div class="inner"></div>
+    <div class="stack"><div class="rainbow">${rb}</div><div class="ttl">PROPERTY WILD CARD</div><div class="rainbow">${rb}</div></div>
+    <div class="hat">${icon('hat')}</div>
+    <p>This card can be used as part of any property set. This card has no monetary value.</p>
+    <div class="cap">© 1935, 2008 HASBRO</div></div>`;
+}
+const HOUSE=(c,d)=>`<svg class="big" viewBox="0 0 64 52"><path d="M6 26 32 6l26 20v20H6z" fill="${c}" stroke="${d}" stroke-width="2" stroke-linejoin="round"/><path d="M6 26 32 6l26 20" fill="none" stroke="#fff6" stroke-width="2"/><rect x="26" y="32" width="12" height="14" fill="${d}" opacity=".6"/></svg>`;
+const HOTEL=(c,d)=>`<svg class="big" viewBox="0 0 64 52"><path d="M4 28 32 6l28 22v18H4z" fill="${c}" stroke="${d}" stroke-width="2" stroke-linejoin="round"/><path d="M4 28 32 6l28 22" fill="none" stroke="#fff6" stroke-width="2"/><path d="M12 32v14M20 32v14M28 32v14M36 32v14M44 32v14M52 32v14" stroke="${d}" stroke-width="1.5" opacity=".6"/></svg>`;
+function actionBody(a){
+  if(a.name==='Pass Go') return `<div class="passgo"><small>PASS</small><em>GO</em><svg viewBox="0 0 64 14"><path d="M62 7H8M16 1 6 7l10 6" fill="none" stroke="#d6232a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+  let ico='';
+  if(a.name==='House') ico=HOUSE('#2da44e','#176b32');
+  else if(a.name==='Hotel') ico=HOTEL('#e03a3a','#8f1c1c');
+  else ico=icon(a.ico);
+  return `${ico}<b>${(a.name.includes('|')?a.name.replace('|','<br>'):a.name.replace(/ (?=[^ ]+$)/,'<br>'))}</b>`;
+}
+function actionCard(a){
+  return `<div class="card act" data-cat="action" style="--bg:${a.bg}">
+    <div class="frame"></div>
+    <div class="badge tl red">${M(a.value)}</div><div class="badge br red">${M(a.value)}</div>
+    <div class="title">ACTION CARD</div>
+    <div class="circle">${actionBody(a)}</div>
+    <div class="desc">${mText(a.text)}<em>${a.sub}</em></div>
+  </div>`;
+}
+function rentCard(r){
+  let circ;
+  if(r.colors==='all') circ=`<div class="circle all"><b>RENT</b></div>`;
+  else{
+    const [a,b]=r.colors.map(k=>col(k).c);
+    circ=`<div class="circle split" style="--a:${a};--b:${b}"><b>RENT</b></div>`;
+  }
+  const txt = r.colors==='all'
+    ? 'Force one player to pay you rent for properties you own in one of these colors.'
+    : 'All players pay you rent for properties you own in one of these colors.';
+  return `<div class="card act" data-cat="rent" style="--bg:#d9d4b3">
+    <div class="frame"></div>
+    <div class="badge tl red">${M(r.value)}</div><div class="badge br red">${M(r.value)}</div>
+    <div class="title">ACTION CARD</div>${circ}
+    <div class="desc">${txt}<em>Play into center to use.</em></div>
+  </div>`;
+}
+function moneyCard(m){
+  return `<div class="card money" data-cat="money" style="--bg:${m.bg}">
+    <div class="frame"></div>
+    <div class="badge tl red" style="border-color:#2b2b5a;border-width:1.5px">${M(m.v)}</div><div class="badge br" style="bottom:14px">${M(m.v)}</div>
+    <div class="circle">${M(m.v)}</div>
+    <div class="cap">© 1935, 2008 HASBRO</div>
+  </div>`;
+}
+
+/* ===================== PAGE ===================== */
+const sections=[];
+sections.push(['money','Money cards','Face value only; used to pay debts.',
+  `<div class="grid">${MONEY.map(moneyCard).join('')}</div>`]);
+
+let ph='';
+for(const k of Object.keys(SETS)){
+  const s=SETS[k];
+  ph+=`<div class="group"><h3>${col(k).n} — ${s.cards.length} cards, value ${M(s.value)} each, set of ${s.cards.length}</h3><div class="grid">${s.cards.map(n=>propertyCard(k,n)).join('')}</div></div>`;
+}
+sections.push(['property','Property cards','28 properties across 10 colour sets.',ph]);
+
+sections.push(['wild','Property wild cards','Two-colour wilds can be used as either colour (flip the card). The multicolour wild fits any set and has no monetary value.',
+  `<div class="grid">${WILD.map(wildCard).join('')}${multiWild()}</div>`]);
+
+sections.push(['action','Action cards','Play into the centre to use; can also be banked as money at the printed value.',
+  `<div class="grid">${ACTIONS.map(actionCard).join('')}</div>`]);
+
+sections.push(['rent','Rent cards','Two-colour rent cards charge all players; the all-colour card charges one player.',
+  `<div class="grid">${RENT.map(rentCard).join('')}</div>`]);
+
+/* data table */
+const rows=[];
+MONEY.forEach(m=>rows.push({category:'Money',name:`$${m.v}M`,colors:'',value:m.v,detail:'Money card'}));
+for(const k in SETS){const s=SETS[k];s.cards.forEach(n=>rows.push({category:'Property',name:n.replace('|',' '),colors:col(k).n,value:s.value,detail:'Rent by cards owned: '+s.rent.join(' / ')+' (last = full set)'}));}
+WILD.forEach(w=>rows.push({category:'Wild',name:`${col(w.a).n} / ${col(w.b).n}`,colors:`${col(w.a).n}, ${col(w.b).n}`,value:w.value,detail:`${col(w.a).n} rent ${SETS[w.a].rent.join('/')}; ${col(w.b).n} rent ${SETS[w.b].rent.join('/')}`}));
+rows.push({category:'Wild',name:'Multicolour',colors:'Any',value:0,detail:'Any set; no monetary value'});
+ACTIONS.forEach(a=>rows.push({category:'Action',name:a.name.replace('|',' '),colors:'',value:a.value,detail:(a.text+' '+a.sub).replace(/M(\d+)m/g,'M$1')}));
+RENT.forEach(r=>rows.push({category:'Rent',name:r.colors==='all'?'Rent (all colours)':'Rent ('+r.colors.map(k=>col(k).n).join(' / ')+')',colors:r.colors==='all'?'All':r.colors.map(k=>col(k).n).join(', '),value:r.value,detail:r.colors==='all'?'One player pays rent':'All players pay rent'}));
+
+sections.push(['table','Data table','Machine-readable listing of every card face.',
+  `<div class="tools"><button onclick="dl('json')">Download JSON</button><button onclick="dl('csv')">Download CSV</button></div>
+   <table><thead><tr><th>Category</th><th>Card</th><th>Colour(s)</th><th>Value (M)</th><th>Detail</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr><td>${r.category}</td><td>${r.name}</td><td>${r.colors}</td><td>${r.value}</td><td>${r.detail}</td></tr>`).join('')}
+   </tbody></table>`]);
+
+document.getElementById('main').innerHTML=sections.map(([id,t,n,b])=>`<section id="sec-${id}" data-sec="${id}"><h2>${t}</h2><p class="note">${n}</p>${b}</section>`).join('');
+const nav=document.getElementById('nav');
+nav.innerHTML=`<button class="on" data-f="all">All</button>`+sections.map(([id,t])=>`<button data-f="${id}">${t}</button>`).join('')+`<span class="sp"></span><button onclick="window.print()">Print</button>`;
+nav.addEventListener('click',e=>{
+  const f=e.target.dataset.f; if(!f) return;
+  nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',f!=='all'&&s.dataset.sec!==f));
+});
+function dl(kind){
+  let data,type,name;
+  if(kind==='json'){data=JSON.stringify(rows,null,2);type='application/json';name='monodeal_cards.json';}
+  else{const q=v=>`"${String(v).replace(/"/g,'""')}"`;data=['category,name,colors,value,detail',...rows.map(r=>[r.category,r.name,r.colors,r.value,r.detail].map(q).join(','))].join('\n');type='text/csv';name='monodeal_cards.csv';}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();
+}
+</script>
+</body>
+</html>
