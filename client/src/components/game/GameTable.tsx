@@ -36,6 +36,7 @@ import { TopBar } from "./layout/Chrome";
 import { GameTableDesktop } from "./layout/GameTableDesktop";
 import { GameTableCompact } from "./layout/GameTableCompact";
 import { useLayout } from "../../hooks/useLayout";
+import { ZoomToFit } from "../common/ZoomToFit";
 
 interface GameTableProps {
   gameState: ClientGameState;
@@ -86,6 +87,14 @@ interface GameTableProps {
   onDevGiveCompleteSet?: (color: PropertyColor, targetPlayerId: string) => void;
   onDevSetMoney?: (amount: number, targetPlayerId: string) => void;
 }
+
+// The smallest window each layout is designed for. Below it the table is
+// scaled down to fit (ZoomToFit) instead of squeezing the opponent's table
+// into a sliver. Tuned with scripts/e2e/layout-check.cjs.
+const TABLE_MIN_W = 1024;
+const TABLE_MIN_H = 890;
+const COMPACT_MIN_W = 360;
+const COMPACT_MIN_H = 886;
 
 export function GameTable({
   gameState,
@@ -544,91 +553,99 @@ export function GameTable({
       className={`h-dynamic-screen no-text-select ${themeData.feltClass} felt-surface flex flex-col overflow-hidden relative`}
       style={{ overscrollBehavior: "none" }}
     >
-      <TopBar
-        roomCode={gameState.id}
-        compact={layoutMode === "compact"}
-        useSocialistTheme={!!useSocialistTheme}
-        onSettings={() => openModal("settings")}
-        onResign={onResign}
-        onLeave={onGoHome}
-        onDevTools={() => setShowDevTools(true)}
-        isSpectating={isSpectating}
-        showResign={
-          !isSpectating &&
-          gameState.phase === GamePhase.Playing &&
-          !hasResigned &&
-          !!onResign
-        }
-        showLeave={(hasResigned || isSpectating) && !!onGoHome}
-        showDevTools={
-          import.meta.env.MODE === "development" && !!onDevInjectCard
-        }
-      />
-
-      {/* Game area — branches on layout mode */}
-      {layoutMode === "table" ? (
-        <GameTableDesktop
-          gameState={gameState}
-          playerId={playerId}
-          draggingCard={draggingCard}
-          onPlayToBank={onPlayToBank}
-          onPlayToProperty={onPlayToProperty}
-          onPlayAction={handlePlayAction}
-          onRainbowDrop={(card) => setRainbowDropData({ card })}
-          onWildcardClick={handleWildcardClick}
-          onRearrangeProperty={onRearrangeProperty}
-          onMoveBuilding={onMoveBuilding}
-          setDraggingCard={setDraggingCard}
-          bottomBar={bottomBar}
+      {/* The table scales down as a whole when the window is smaller than
+          it is designed for (see ZoomToFit). Dialogs, sheets and toasts
+          are rendered below, outside the transformed wrapper, so their
+          position: fixed stays relative to the viewport. */}
+      <ZoomToFit
+        minW={layoutMode === "table" ? TABLE_MIN_W : COMPACT_MIN_W}
+        minH={layoutMode === "table" ? TABLE_MIN_H : COMPACT_MIN_H}
+      >
+        <TopBar
+          roomCode={gameState.id}
+          compact={layoutMode === "compact"}
+          useSocialistTheme={!!useSocialistTheme}
+          onSettings={() => openModal("settings")}
+          onResign={onResign}
+          onLeave={onGoHome}
+          onDevTools={() => setShowDevTools(true)}
+          isSpectating={isSpectating}
+          showResign={
+            !isSpectating &&
+            gameState.phase === GamePhase.Playing &&
+            !hasResigned &&
+            !!onResign
+          }
+          showLeave={(hasResigned || isSpectating) && !!onGoHome}
+          showDevTools={
+            import.meta.env.MODE === "development" && !!onDevInjectCard
+          }
         />
-      ) : (
-        <>
-          <GameTableCompact
+
+        {/* Game area — branches on layout mode */}
+        {layoutMode === "table" ? (
+          <GameTableDesktop
             gameState={gameState}
             playerId={playerId}
             draggingCard={draggingCard}
-            selectedCard={selectedCard ?? armedCard}
-            shakingCardId={shakingCardId}
-            needsDiscard={needsDiscard ?? false}
             onPlayToBank={onPlayToBank}
             onPlayToProperty={onPlayToProperty}
+            onPlayAction={handlePlayAction}
             onRainbowDrop={(card) => setRainbowDropData({ card })}
             onWildcardClick={handleWildcardClick}
             onRearrangeProperty={onRearrangeProperty}
             onMoveBuilding={onMoveBuilding}
-            onCardClick={handleHandCardTap}
-            onPlayAction={handlePlayAction}
-            onEndTurn={handleEndTurn}
             setDraggingCard={setDraggingCard}
-            onDropToProperty={handleDropToProperty}
-            onCreateNewSet={handleCreateNewSet}
-            peekResetSignal={peekResetSignal}
+            bottomBar={bottomBar}
           />
-          {gameState.turn && gameState.turn.rentMultiplier > 1 && (
-            <div className="absolute top-32 left-1/2 transform -translate-x-1/2 z-10">
-              <div
-                style={{
-                  background: "linear-gradient(180deg, rgba(28,22,20,0.92) 0%, rgba(16,10,8,0.96) 100%)",
-                  border: "1px solid color-mix(in oklab, var(--accent, #f0c14a) 30%, transparent)",
-                  boxShadow: "0 0 24px -4px color-mix(in oklab, var(--accent, #f0c14a) 35%, transparent), 0 8px 16px -4px rgba(0,0,0,0.5)",
-                  borderRadius: 10,
-                  padding: "8px 16px",
-                  fontFamily: "var(--font-display)",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  letterSpacing: "0.04em",
-                  color: "var(--accent, #f0c14a)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {useSocialistTheme ? t.socialist.rent : t.actions.rent}{" "}
-                {gameState.turn.rentMultiplier}×
+        ) : (
+          <>
+            <GameTableCompact
+              gameState={gameState}
+              playerId={playerId}
+              draggingCard={draggingCard}
+              selectedCard={selectedCard ?? armedCard}
+              shakingCardId={shakingCardId}
+              needsDiscard={needsDiscard ?? false}
+              onPlayToBank={onPlayToBank}
+              onPlayToProperty={onPlayToProperty}
+              onRainbowDrop={(card) => setRainbowDropData({ card })}
+              onWildcardClick={handleWildcardClick}
+              onRearrangeProperty={onRearrangeProperty}
+              onMoveBuilding={onMoveBuilding}
+              onCardClick={handleHandCardTap}
+              onPlayAction={handlePlayAction}
+              onEndTurn={handleEndTurn}
+              setDraggingCard={setDraggingCard}
+              onDropToProperty={handleDropToProperty}
+              onCreateNewSet={handleCreateNewSet}
+              peekResetSignal={peekResetSignal}
+            />
+            {gameState.turn && gameState.turn.rentMultiplier > 1 && (
+              <div className="absolute top-32 left-1/2 transform -translate-x-1/2 z-10">
+                <div
+                  style={{
+                    background: "linear-gradient(180deg, rgba(28,22,20,0.92) 0%, rgba(16,10,8,0.96) 100%)",
+                    border: "1px solid color-mix(in oklab, var(--accent, #f0c14a) 30%, transparent)",
+                    boxShadow: "0 0 24px -4px color-mix(in oklab, var(--accent, #f0c14a) 35%, transparent), 0 8px 16px -4px rgba(0,0,0,0.5)",
+                    borderRadius: 10,
+                    padding: "8px 16px",
+                    fontFamily: "var(--font-display)",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    color: "var(--accent, #f0c14a)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {useSocialistTheme ? t.socialist.rent : t.actions.rent}{" "}
+                  {gameState.turn.rentMultiplier}×
+                </div>
               </div>
-            </div>
-          )}
-        </>
-      )}
-
+            )}
+          </>
+        )}
+      </ZoomToFit>
 
       {/* Card action dialog - only show if card is still in hand */}
       {selectedCard && me && isCardStillInHand && (

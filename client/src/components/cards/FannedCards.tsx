@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { Card } from "../../types/game";
 import { GameCard, CardBack } from "./GameCard";
 import { useHaptics } from "../../hooks/useHaptics";
+import { zoomScaleOf } from "../../utils/zoom-scale";
 import { useI18n } from "../../i18n";
 import {
   findDropZoneAt,
@@ -267,7 +268,9 @@ export function HoverFanHand({
   useLayoutEffect(() => {
     const el = railRef.current;
     if (!el) return;
-    const measure = () => setRailW(el.getBoundingClientRect().width || 700);
+    // Layout width, not getBoundingClientRect: inside ZoomToFit the rail is
+    // drawn scaled and the fan is laid out in unscaled px.
+    const measure = () => setRailW(el.offsetWidth || 700);
     measure();
     if (typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(measure);
@@ -295,8 +298,9 @@ export function HoverFanHand({
     const el = railRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const center = r.width / 2;
+    // Screen px to layout px (the rail may be scaled by ZoomToFit).
+    const x = (e.clientX - r.left) / zoomScaleOf(el);
+    const center = el.offsetWidth / 2;
     const offsetFromCenter = x - center;
     const i = Math.round(offsetFromCenter / Math.max(1, baseSpread) + mid);
     setHovered(Math.max(0, Math.min(n - 1, i)));
@@ -476,7 +480,7 @@ export function DragPeekHand({
   useLayoutEffect(() => {
     const el = railRef.current;
     if (!el) return;
-    const measure = () => setRailW(el.getBoundingClientRect().width || 360);
+    const measure = () => setRailW(el.offsetWidth || 360); // layout px, see above
     measure();
     if (typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(measure);
@@ -560,8 +564,9 @@ export function DragPeekHand({
     const el = railRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const x = clientX - r.left;
-    const center = r.width / 2;
+    // Screen px to layout px (the rail may be scaled by ZoomToFit).
+    const x = (clientX - r.left) / zoomScaleOf(el);
+    const center = el.offsetWidth / 2;
     const offsetFromCenter = x - center;
     const i = Math.round(offsetFromCenter / Math.max(1, overlap) + mid);
     setHoveredWithTap(Math.max(0, Math.min(n - 1, i)));
@@ -619,7 +624,9 @@ export function DragPeekHand({
         const off = s.idx - mid;
         const x = off * overlap;
         const y = -(cardLift) + Math.abs(off) * 1.5;
-        el.style.transform = `translateX(calc(-50% + ${x + s.dx}px)) translateY(${y + s.dy}px) rotate(0deg)`;
+        // The finger moves in screen px; the card moves in layout px.
+        const k = zoomScaleOf(el);
+        el.style.transform = `translateX(calc(-50% + ${x + s.dx / k}px)) translateY(${y + s.dy / k}px) rotate(0deg)`;
         el.style.transition = "none";
       }
       const zone = findDropZoneAt(t.clientX, t.clientY);

@@ -12,6 +12,7 @@ import {
   setActiveDropZone,
   type TouchDropSpec,
 } from "../utils/drop-zone";
+import { zoomScaleOf } from "../utils/zoom-scale";
 
 const DRAG_THRESHOLD = 8; // px of movement before drag activates
 
@@ -25,6 +26,7 @@ interface DragState {
   /** Viewport position of the source element at drag start. */
   initialX: number;
   initialY: number;
+  ghostScale: number;
   /** Original source opacity so we can restore on cleanup. */
   origOpacity: string;
   activeZone: HTMLElement | null;
@@ -102,8 +104,15 @@ export function usePointerCardDrag({
       // Snapshot the source element's viewport position so the ghost
       // starts right on top of it.
       const rect = s.sourceEl.getBoundingClientRect();
-      s.initialX = rect.left;
-      s.initialY = rect.top;
+      // Inside ZoomToFit the source is drawn scaled. The clone (on
+      // document.body, unscaled) gets the layout size and the same scale,
+      // centred on the source; at scale 1 this is just its rect.
+      const k = zoomScaleOf(s.sourceEl);
+      const w = rect.width / k;
+      const h = rect.height / k;
+      s.initialX = rect.left + (rect.width - w) / 2;
+      s.initialY = rect.top + (rect.height - h) / 2;
+      s.ghostScale = 1.08 * k;
 
       // Create ghost clone — appended to body so it escapes any
       // overflow-clipping ancestors (e.g. the hand column).
@@ -112,12 +121,12 @@ export function usePointerCardDrag({
         position: fixed;
         left: 0px;
         top: 0px;
-        width: ${rect.width}px;
-        height: ${rect.height}px;
+        width: ${w}px;
+        height: ${h}px;
         pointer-events: none;
         z-index: 9999;
         filter: drop-shadow(0 8px 16px rgba(0,0,0,0.45));
-        transform: translate(${rect.left + dx}px, ${rect.top + dy}px) scale(1.08);
+        transform: translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(${s.ghostScale});
         transition: none;
         will-change: transform;
       `;
@@ -130,7 +139,7 @@ export function usePointerCardDrag({
 
     // Update ghost position
     if (s.ghostEl) {
-      s.ghostEl.style.transform = `translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(1.08)`;
+      s.ghostEl.style.transform = `translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(${s.ghostScale})`;
     }
 
     // Detect drop zone under pointer (ghost has pointer-events:none so
@@ -195,6 +204,7 @@ export function usePointerCardDrag({
         sourceEl: el,
         initialX: 0,
         initialY: 0,
+        ghostScale: 1.08,
         origOpacity: el.style.opacity,
         activeZone: null,
       };

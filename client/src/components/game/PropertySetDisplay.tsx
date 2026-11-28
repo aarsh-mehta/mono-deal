@@ -15,6 +15,7 @@ import {
   type TouchDropSpec,
 } from "../../utils/drop-zone";
 import { useI18n } from "../../i18n";
+import { zoomScaleOf } from "../../utils/zoom-scale";
 
 const DRAG_THRESHOLD = 8; // px of movement before drag activates
 
@@ -129,6 +130,7 @@ export function PropertySetDisplay({
     /** Viewport position of source element at drag start. */
     initialX: number;
     initialY: number;
+    ghostScale: number;
     activeZone: HTMLElement | null;
   } | null>(null);
 
@@ -172,6 +174,7 @@ export function PropertySetDisplay({
         sourceEl,
         initialX: 0,
         initialY: 0,
+        ghostScale: 1.08,
         activeZone: null,
       };
 
@@ -204,20 +207,27 @@ export function PropertySetDisplay({
         // Create ghost by cloning the source card element
         if (s.sourceEl) {
           const rect = s.sourceEl.getBoundingClientRect();
-          s.initialX = rect.left;
-          s.initialY = rect.top;
+          // Inside ZoomToFit the source is drawn scaled. The clone (on
+          // document.body, unscaled) gets the layout size and the same scale,
+          // centred on the source; at scale 1 this is just its rect.
+          const k = zoomScaleOf(s.sourceEl);
+          const w = rect.width / k;
+          const h = rect.height / k;
+          s.initialX = rect.left + (rect.width - w) / 2;
+          s.initialY = rect.top + (rect.height - h) / 2;
+          s.ghostScale = 1.08 * k;
 
           const ghost = s.sourceEl.cloneNode(true) as HTMLElement;
           ghost.style.cssText = `
             position: fixed;
             left: 0px;
             top: 0px;
-            width: ${rect.width}px;
-            height: ${rect.height}px;
+            width: ${w}px;
+            height: ${h}px;
             pointer-events: none;
             z-index: 9999;
             filter: drop-shadow(0 8px 16px rgba(0,0,0,0.4));
-            transform: translate(${rect.left + dx}px, ${rect.top + dy}px) scale(1.08);
+            transform: translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(${s.ghostScale});
             transition: none;
             will-change: transform;
           `;
@@ -228,7 +238,7 @@ export function PropertySetDisplay({
 
       // Update ghost position (direct DOM mutation for 60fps)
       if (s.ghostEl) {
-        s.ghostEl.style.transform = `translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(1.08)`;
+        s.ghostEl.style.transform = `translate(${s.initialX + dx}px, ${s.initialY + dy}px) scale(${s.ghostScale})`;
       }
 
       // Detect drop zone under pointer
