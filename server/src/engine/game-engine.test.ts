@@ -3587,6 +3587,222 @@ describe("GameEngine", () => {
   });
 
   // -------------------------------------------------------------------------
+  // Money objective
+  // -------------------------------------------------------------------------
+  describe("Money objective", () => {
+    function bankCard(player: Player, id: string, value: number): void {
+      player.bank.push({ id, type: CardType.Money, value });
+    }
+
+    it("is off by default: 57M in the bank does not end the game", () => {
+      const { state, engine } = startTestGame(2);
+      const player = currentPlayer(state);
+      expect(state.settings.moneyGoal).toBe(0);
+
+      bankCard(player, "pile", 52);
+      const card = givePlayerCard(player, makeMoney(5));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(57);
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+    });
+
+    it("banking a 10M card at a goal of 10 wins the game", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+
+      const card = givePlayerCard(player, makeMoney(10));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(player.id);
+    });
+
+    it("a bank of 9M carries on at a goal of 10", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+
+      const card = givePlayerCard(player, makeMoney(9));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+    });
+
+    it("the card that takes a bank from 9M to 10M ends the game", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+
+      const nine = givePlayerCard(player, makeMoney(9));
+      engine.playCardToBank(state, player.id, nine.id);
+      expect(state.phase).toBe(GamePhase.Playing);
+
+      const one = givePlayerCard(player, makeMoney(1));
+      engine.playCardToBank(state, player.id, one.id);
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(player.id);
+    });
+
+    it("an action card banked for its value counts toward the goal", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+
+      bankCard(player, "pile", 7);
+      const card = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(player.id);
+    });
+
+    it("does not pass the turn on after the winning bank", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      state.settings.movesPerTurn = 1;
+      const player = currentPlayer(state);
+
+      const card = givePlayerCard(player, makeMoney(10));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.turn?.playerId).toBe(player.id);
+    });
+
+    it("still passes the turn on when a bank falls short of the goal", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      state.settings.movesPerTurn = 1;
+      const player = currentPlayer(state);
+
+      const card = givePlayerCard(player, makeMoney(9));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.turn?.playerId).not.toBe(player.id);
+    });
+
+    it("properties and hand cards do not count toward the goal", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+
+      // Incomplete sets worth 12M, and 20M of money still in hand.
+      for (const color of [
+        PropertyColor.DarkBlue,
+        PropertyColor.Green,
+        PropertyColor.Utility,
+      ]) {
+        player.properties.push({
+          color,
+          cards: [
+            {
+              id: `own_${color}`,
+              type: CardType.Property,
+              value: 4,
+              colors: [color],
+            },
+          ],
+          house: null,
+          hotel: null,
+        });
+      }
+      givePlayerCard(player, makeMoney(10));
+      givePlayerCard(player, makeMoney(10));
+
+      const card = givePlayerCard(player, makeMoney(1));
+      engine.playCardToBank(state, player.id, card.id);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+    });
+
+    it("a payment that lifts the receiver's bank to the goal makes them the winner", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 10;
+      const player = currentPlayer(state);
+      const target = state.players.find((p) => p.id !== player.id)!;
+
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      expect(state.phase).toBe(GamePhase.Playing);
+
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(player.id);
+    });
+
+    it("a payment that leaves the receiver short of the goal does not end the game", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 12;
+      const player = currentPlayer(state);
+      const target = state.players.find((p) => p.id !== player.id)!;
+
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+    });
+
+    it("winning on sets still works with a money goal set", () => {
+      const { state, engine } = startTestGame(2);
+      state.settings.moneyGoal = 100;
+      const player = currentPlayer(state);
+
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      player.properties.push({
+        color: PropertyColor.Utility,
+        cards: [
+          {
+            id: "u1_money",
+            type: CardType.Property,
+            value: 2,
+            colors: [PropertyColor.Utility],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+      const card = givePlayerCard(
+        player,
+        makeProperty(PropertyColor.Utility, 2),
+      );
+      engine.playCardToProperty(
+        state,
+        player.id,
+        card.id,
+        PropertyColor.Utility,
+      );
+
+      expect(state.phase).toBe(GamePhase.Finished);
+      expect(state.winner).toBe(player.id);
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // 23. Double The Rent edge cases
   // -------------------------------------------------------------------------
   describe("Double The Rent edge cases", () => {

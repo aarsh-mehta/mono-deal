@@ -3,6 +3,7 @@ import {
   type ClientMessage,
   type ServerMessage,
   GamePhase,
+  sanitizeSettings,
   toClientState,
 } from "../models/types.ts";
 import { RoomManager } from "../rooms/room-manager.ts";
@@ -904,7 +905,7 @@ export function createWebSocketHandlers(
     if (game.phase !== GamePhase.Waiting)
       throw new Error("Cannot change settings after game started");
 
-    game.settings = { ...game.settings, ...settings };
+    game.settings = { ...game.settings, ...sanitizeSettings(settings) };
     sendStateToAll(roomCode);
   }
 

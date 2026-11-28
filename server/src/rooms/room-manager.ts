@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SETTINGS,
   type GameSettings,
   type GameState,
   type Player,
@@ -124,6 +125,10 @@ export class RoomManager {
     // A finished game is minutes from being swept anyway, and its result has
     // already been shown to everyone who was there.
     if (game.phase === GamePhase.Finished) return false;
+
+    // A snapshot from an older release has no value for settings added since.
+    // The spread also covers keys added later, so this needs no touching then.
+    game.settings = { ...DEFAULT_SETTINGS, ...game.settings };
 
     // Too old to be worth reviving — cleanupInactiveRooms would bin it shortly.
     if (now - game.lastActivityAt > ROOM_TIMEOUT_MS) return false;

@@ -151,6 +151,55 @@ describe("room persistence", () => {
     expect(restored.players).toHaveLength(1);
     expect(player.name).toBe("Ada");
   });
+
+  describe("settings added since the snapshot was written", () => {
+    /** Rewrite the snapshot as an older release would have: no moneyGoal. */
+    function dropMoneyGoal(): void {
+      const snapshot = JSON.parse(readFileSync(path, "utf8"));
+      for (const room of snapshot.rooms) delete room.settings.moneyGoal;
+      writeFileSync(path, JSON.stringify(snapshot));
+    }
+
+    it("defaults moneyGoal to off for a game that was mid-play", () => {
+      const before = boot();
+      const game = startedGame(before, ["Ada", "Grace"]);
+      before.persist();
+      dropMoneyGoal();
+
+      const after = boot();
+      after.restore();
+
+      expect(after.getRoom(game.id)!.settings.moneyGoal).toBe(0);
+    });
+
+    it("defaults moneyGoal to off for a lobby, keeping the host's other settings", () => {
+      const before = boot();
+      const game = before.createRoom();
+      before.joinRoom(game.id, "Ada");
+      game.settings.setsToWin = 2;
+      before.persist();
+      dropMoneyGoal();
+
+      const after = boot();
+      after.restore();
+      const restored = after.getRoom(game.id)!;
+
+      expect(restored.settings.moneyGoal).toBe(0);
+      expect(restored.settings.setsToWin).toBe(2);
+    });
+
+    it("keeps a moneyGoal the snapshot did carry", () => {
+      const before = boot();
+      const game = startedGame(before, ["Ada", "Grace"]);
+      game.settings.moneyGoal = 40;
+      before.persist();
+
+      const after = boot();
+      after.restore();
+
+      expect(after.getRoom(game.id)!.settings.moneyGoal).toBe(40);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

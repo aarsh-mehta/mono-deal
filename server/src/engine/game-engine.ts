@@ -13,6 +13,7 @@ import {
   SET_SIZE,
   RENT_VALUES,
   isSetComplete,
+  bankTotal,
   DEFAULT_SETTINGS,
   type GameSettings,
 } from "../models/types.ts";
@@ -651,7 +652,9 @@ export class GameEngine {
     this.removeFromHand(player, cardId);
     player.bank.push(card);
     this.incrementPlays(state);
-    this.tryAutoEndTurn(state);
+    this.checkWin(state, player);
+    // A winning bank ends the game; don't hand the turn on from a finished one.
+    if (state.phase === GamePhase.Playing) this.tryAutoEndTurn(state);
     state.lastActivityAt = Date.now();
   }
 
@@ -2056,6 +2059,12 @@ export class GameEngine {
     }
 
     if (winCount >= state.settings.setsToWin) {
+      state.phase = GamePhase.Finished;
+      state.winner = player.id;
+    } else if (
+      (state.settings.moneyGoal ?? 0) > 0 &&
+      bankTotal(player) >= state.settings.moneyGoal
+    ) {
       state.phase = GamePhase.Finished;
       state.winner = player.id;
     }
