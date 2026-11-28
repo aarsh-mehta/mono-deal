@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import type { Card, PropertyColor } from "../../types/game";
 import { GameCard } from "../cards/GameCard";
+import { CARD_ASPECT } from "../cards/design/constants";
 import {
   HoverFanHand,
   DragPeekHand,
@@ -76,7 +77,7 @@ export function CardHand({
   const draggable = !disabled && !needsDiscard && onDragToBank !== undefined;
 
   const fanCardWidth = fanMode === "hover" ? 116 : 96;
-  const fanCardHeight = Math.round(fanCardWidth * 1.5);
+  const fanCardHeight = Math.round(fanCardWidth * CARD_ASPECT);
 
   const { startDrag } = usePointerCardDrag({
     onDrop: handleCardDrop,
@@ -145,7 +146,7 @@ export function CardHand({
   }
 
   const CARD_WIDTH = 96; // w-24
-  const CARD_HEIGHT = 144; // h-36
+  const CARD_HEIGHT = Math.round(CARD_WIDTH * CARD_ASPECT);
   const GAP = 8;
 
   // Calculate layout: distribute cards across rows based on screen size

@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PropertySetDisplay } from "../PropertySetDisplay";
 import { CardBack, GameCard } from "../../cards/GameCard";
+import { CARD_ASPECT } from "../../cards/design/constants";
 import type { Card, PropertySet, PropertyColor } from "../../../types/game";
 import type { TouchDropSpec } from "../../../utils/drop-zone";
 import { useI18n } from "../../../i18n";
@@ -32,11 +33,9 @@ export function BankStack({ cards, compact = false, useSocialistTheme = false }:
   // Sort descending so the largest denomination shows on top.
   const sorted = [...cards].sort((a, b) => b.value - a.value);
   const cardW = compact ? 76 : 88;
-  // Real GameCard renders at 2:3 (width × 1.5), so the container
-  // height has to match — earlier this used a hand-tuned 106/124
-  // which was a bit shorter than the actual face and clipped the
-  // bottom denomination row.
-  const cardH = Math.round(cardW * 1.5);
+  // The container height has to match the real GameCard (width ×
+  // CARD_ASPECT) or the bottom of the face is clipped.
+  const cardH = Math.round(cardW * CARD_ASPECT);
   // Cap stack height: target the same envelope as a 3-card property stack
   // (so 5+ bills don't tower over property sets). Squeeze overlap as count grows.
   const targetMaxStackH = cardH + (compact ? 22 * 2 : 28 * 2);
@@ -177,7 +176,7 @@ interface CardStackProps {
 export function CardStack({
   depth = 3,
   width = 96,
-  height = 134,
+  height = Math.round(width * CARD_ASPECT),
   faceDown = false,
   children,
   label,
@@ -286,7 +285,7 @@ interface MiniPileProps {
 export function MiniPile({ kind, count }: MiniPileProps) {
   const { t } = useI18n();
   const cardW = 48;
-  const cardH = 68;
+  const cardH = Math.round(cardW * CARD_ASPECT);
   const isDeck = kind === "deck";
   const depth = isDeck
     ? Math.min(5, Math.max(2, Math.round(count / 18)))
@@ -570,7 +569,7 @@ export function PropertySetsRow({
               overflow: "hidden",
             }}
           >
-            <NewSetPlaceholder cardWidth={cardWidth} compact={compact} />
+            <NewSetPlaceholder cardWidth={cardWidth} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -583,14 +582,8 @@ export function PropertySetsRow({
 // serves as a touch drop target for "create a new set with this
 // card". Visually a dashed-border card slot with a + icon.
 // ────────────────────────────────────────────────────────────────────
-function NewSetPlaceholder({
-  cardWidth,
-  compact,
-}: {
-  cardWidth: number;
-  compact: boolean;
-}) {
-  const cardH = compact ? 106 : 124;
+function NewSetPlaceholder({ cardWidth }: { cardWidth: number }) {
+  const cardH = Math.round(cardWidth * CARD_ASPECT);
   return (
     <div
       style={{

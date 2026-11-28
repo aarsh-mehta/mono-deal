@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Card } from "../../types/game";
 import { GameCard, CardBack } from "./GameCard";
+import { CARD_ASPECT } from "./design/constants";
 import { useHaptics } from "../../hooks/useHaptics";
 import { zoomScaleOf } from "../../utils/zoom-scale";
 import { useI18n } from "../../i18n";
@@ -58,9 +59,9 @@ export function FannedCards({
     );
   }, []);
 
-  // Card dimensions (aspect ratio 2:3)
+  // Card dimensions (the card design's aspect, CARD_ASPECT)
   const CARD_WIDTH = targetCardWidth;
-  const CARD_HEIGHT = targetCardWidth * 1.5;
+  const CARD_HEIGHT = Math.round(targetCardWidth * CARD_ASPECT);
   const COLLAPSED_SPREAD = targetCardWidth * 0.125; // 12.5% of card width
   const EXPANDED_SPREAD = CARD_WIDTH + 4;
   const spread = isHovered || isExpanded ? EXPANDED_SPREAD : COLLAPSED_SPREAD;
@@ -240,14 +241,14 @@ interface HoverFanHandProps {
  * @param spread base px between fan centers (auto if null)
  * @param selectedId card id rendered "selected"
  * @param cardWidth card width in px (default 116 — desktop large)
- * @param cardHeight card height in px (default 174)
+ * @param cardHeight card height in px (default 116 * CARD_ASPECT)
  */
 export function HoverFanHand({
   items,
   spread = null,
   selectedId = null,
   cardWidth = 116,
-  cardHeight = 174,
+  cardHeight = Math.round(116 * CARD_ASPECT),
   peekedDefault = null,
   resetSignal = null,
 }: HoverFanHandProps) {
@@ -425,7 +426,7 @@ export function DragPeekHand({
   peekedIdx = null,
   selectedId = null,
   cardWidth = 96,
-  cardHeight = 144,
+  cardHeight = Math.round(96 * CARD_ASPECT),
   resetSignal = null,
   onTouchDrop,
   onTouchDragStart,

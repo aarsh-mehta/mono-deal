@@ -8,6 +8,11 @@ import {
 } from "../../types/game";
 import type { PropertySet, Card } from "../../types/game";
 import { GameCard } from "../cards/GameCard";
+import {
+  CARD_ASPECT,
+  CARD_DESIGN_W,
+  STACK_REVEAL,
+} from "../cards/design/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   findDropZoneAt,
@@ -70,9 +75,9 @@ export const PropertySetDisplay = memo(function PropertySetDisplay({
 }: PropertySetDisplayProps) {
   const { t } = useI18n();
   const cardW = cardWidth;
-  const compact = cardWidth < 88;
-  const overlap = compact ? 22 : 28;
-  const cardH = Math.round(cardW * 1.5);
+  // Each card shows its whole colour banner above the next one.
+  const overlap = Math.ceil((cardW * STACK_REVEAL) / CARD_DESIGN_W);
+  const cardH = Math.round(cardW * CARD_ASPECT);
   const allCards = [
     ...set.cards,
     ...(set.house ? [set.house] : []),

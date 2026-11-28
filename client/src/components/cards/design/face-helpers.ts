@@ -9,11 +9,8 @@ import {
 import type { Translations } from "../../../i18n";
 
 /**
- * Action-card subtitle, the same text as `getActionSubtitle` in GameCard.tsx
- * (kept in step with it; that copy goes once GameCard renders these faces).
- * Not imported from there: exporting a function from GameCard.tsx breaks its
- * fast refresh (react-refresh/only-export-components), and the import would
- * be circular once GameCard mounts CardFace.
+ * Action-card subtitle: the same text the old GameCard face printed (its
+ * `getActionSubtitle`, removed once GameCard rendered these faces).
  */
 export function actionSubtitle(
   t: Translations,
@@ -53,9 +50,9 @@ export function actionSubtitle(
 }
 
 /**
- * Band colour for each property colour. The app's --p-* tokens (index.css,
- * mirrored by PROPERTY_COLOR_VAR in GameCard.tsx) come first so themes still
- * recolour the bands; the HTML's `COLORS[].c` is the fallback.
+ * Band colour for each property colour. The app's --p-* tokens (index.css)
+ * come first so themes still recolour the bands; the HTML's `COLORS[].c` is
+ * the fallback.
  */
 export const BAND_BG: Record<PropertyColor, string> = {
   [PropertyColor.Brown]: "var(--p-brown, #8b4a2b)",
@@ -71,7 +68,7 @@ export const BAND_BG: Record<PropertyColor, string> = {
   [PropertyColor.Unassigned]: "#8b5cf6",
 };
 
-/** Text colour on each band: the values of PROPERTY_BAND_FG in GameCard.tsx. */
+/** Text colour on each band: the old GameCard face's band text colours. */
 export const BAND_FG: Record<PropertyColor, string> = {
   [PropertyColor.Brown]: "#fff",
   [PropertyColor.LightBlue]: "#0e2230",
