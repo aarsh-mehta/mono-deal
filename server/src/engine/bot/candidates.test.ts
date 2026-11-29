@@ -130,6 +130,26 @@ describe("generateCandidates", () => {
     expect(moves.length).toBe(2); // to the bank and to Green
   });
 
+  it("offers nothing once the turn is not the bot's or the game is over", () => {
+    const t = makeTable();
+    t.me.hand = [card.money(1)];
+    const sim = toSimState(buildView(t.state, t.me.id));
+    expect(generateCandidates(sim, t.me.id).length).toBeGreaterThan(0);
+
+    sim.turn!.playerId = t.others[0]!.id;
+    expect(generateCandidates(sim, t.me.id)).toEqual([]);
+  });
+
+  it("does not offer Pass Go when fewer than two cards can be drawn", () => {
+    const t = makeTable();
+    t.me.hand = [card.action(CardType.PassGo)];
+    t.state.deck = t.state.deck.slice(0, 1);
+    t.state.discardPile = [];
+    expect(candidatesOf(t).some((c) => actions(c)[0] === "passGo")).toBe(false);
+    t.state.deck = t.state.deck.concat(createDeck(1).slice(0, 5));
+    expect(candidatesOf(t).some((c) => actions(c)[0] === "passGo")).toBe(true);
+  });
+
   it("never plays a placeholder card", () => {
     const t = makeTable();
     t.me.hand = [card.money(1)];

@@ -5,6 +5,7 @@ import {
   type Player,
   type PlayActionPayload,
   CardType,
+  GamePhase,
   PropertyColor,
   TurnPhase,
   isSetComplete,
@@ -159,7 +160,16 @@ function realColors(colors: PropertyColor[] | undefined): PropertyColor[] {
 export function generateCandidates(state: GameState, meId: string): Candidate[] {
   const me = state.players.find((p) => p.id === meId);
   const turn = state.turn;
-  if (!me || !turn || turn.phase !== TurnPhase.Play || turn.pendingAction) return [];
+  if (
+    !me ||
+    !turn ||
+    state.phase !== GamePhase.Playing ||
+    turn.playerId !== meId ||
+    turn.phase !== TurnPhase.Play ||
+    turn.pendingAction
+  ) {
+    return [];
+  }
 
   const settings = state.settings;
   const movesLeft = Math.max(0, settings.movesPerTurn - turn.cardsPlayed);
@@ -201,8 +211,10 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
     const action = (payload: PlayActionPayload, label: string, moves = 1) =>
       add([{ op: "action", payload }], label, moves);
 
+    // With fewer than two cards to draw the engine would reshuffle the Pass Go
+    // itself back into the hand; not worth planning around.
     for (const c of ofType(CardType.PassGo)) {
-      action({ action: "passGo", cardId: c.id }, "pass go");
+      if (state.deck.length >= 2) action({ action: "passGo", cardId: c.id }, "pass go");
     }
     for (const c of ofType(CardType.Birthday)) {
       if (opponents.length > 0 || state.players.some((p) => p.id !== meId && p.connected)) {

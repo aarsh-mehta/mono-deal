@@ -154,3 +154,19 @@ export function positionHash(state: GameState, meId: string): string {
   const tables = state.players.map(tableKey).join("|");
   return `${hand}#${tables}#${state.turn?.cardsPlayed ?? 0}x${state.turn?.rentMultiplier ?? 1}`;
 }
+
+/**
+ * Runs `fn` with `Math.random` pinned, so an engine call that shuffles the
+ * simulation's own discard pile (a nearly empty draw pile) is repeatable and
+ * the bot's decisions stay free of chance. The simulation shuffles only
+ * placeholders and cards the bot itself has just played.
+ */
+export function withFixedRandom<T>(fn: () => T): T {
+  const saved = Math.random;
+  Math.random = () => 0.5;
+  try {
+    return fn();
+  } finally {
+    Math.random = saved;
+  }
+}
