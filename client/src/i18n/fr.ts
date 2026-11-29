@@ -272,7 +272,7 @@ export const fr: Translations = {
     drawCardsPerTurnHint: "Cartes piochées au début de chaque tour (main vide : toujours 5)",
     moneyGoal: "Objectif d'argent",
     moneyGoalHint:
-      "Le premier joueur à avoir cette somme en banque gagne, en plus de la règle des séries. Désactivé par défaut.",
+      "Pour gagner, il faut aussi avoir cette somme en banque, en plus des séries requises. Désactivé par défaut.",
     deckCount: "Jeux de cartes",
     deckCountHint:
       "Combien de jeux complets sont mélangés ensemble. Plus de cartes, parties plus longues.",

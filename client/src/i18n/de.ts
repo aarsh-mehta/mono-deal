@@ -275,7 +275,7 @@ export const de: Translations = {
       "Karten, die zu Beginn jedes Zugs gezogen werden (leere Hand zieht immer 5)",
     moneyGoal: "Geldziel",
     moneyGoalHint:
-      "Wer zuerst so viel auf der Bank hat, gewinnt – zusätzlich zur Satzregel. Standardmäßig aus.",
+      "Zum Gewinnen brauchst du zusätzlich zu den nötigen Sätzen auch so viel Geld auf der Bank. Standardmäßig aus.",
     deckCount: "Kartendecks",
     deckCountHint:
       "Wie viele komplette Decks zusammen gemischt werden. Mehr Karten, längere Spiele.",

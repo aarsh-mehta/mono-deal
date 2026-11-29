@@ -270,7 +270,7 @@ export const es: Translations = {
     drawCardsPerTurnHint: "Cartas robadas al inicio de cada turno (mano vacía siempre roba 5)",
     moneyGoal: "Meta de Dinero",
     moneyGoalHint:
-      "El primer jugador que tenga esta cantidad en el banco gana, junto con la regla de sets. Desactivado por defecto.",
+      "Para ganar, también necesitas esta cantidad en el banco, además de los sets requeridos. Desactivado por defecto.",
     deckCount: "Mazos",
     deckCountHint:
       "Cuántos mazos completos se barajan juntos. Más cartas, partidas más largas.",

@@ -267,7 +267,7 @@ export const en: Translations = {
     drawCardsPerTurnHint: "Cards drawn at the start of each turn (empty hand always draws 5)",
     moneyGoal: "Money goal",
     moneyGoalHint:
-      "First player to bank this much wins, alongside the sets rule. Off by default.",
+      "You also need this much money in your bank, on top of the required sets, to win. Off by default.",
     deckCount: "Decks",
     deckCountHint:
       "How many full decks are shuffled together. More cards, longer games.",

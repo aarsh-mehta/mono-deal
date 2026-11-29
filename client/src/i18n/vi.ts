@@ -270,7 +270,7 @@ export const vi: Translations = {
     drawCardsPerTurnHint: "Số lá rút đầu mỗi lượt (tay trống luôn rút 5)",
     moneyGoal: "Mục tiêu tiền",
     moneyGoalHint:
-      "Người chơi đầu tiên gửi đủ số tiền này vào ngân hàng sẽ thắng, bên cạnh luật số bộ. Mặc định tắt.",
+      "Để thắng, ngoài số bộ yêu cầu, bạn còn cần có chừng này tiền trong ngân hàng. Mặc định tắt.",
     deckCount: "Số cỗ bài",
     deckCountHint:
       "Số cỗ bài đầy đủ được xáo chung. Nhiều lá hơn, ván dài hơn.",

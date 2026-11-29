@@ -272,7 +272,7 @@ export const id: Translations = {
     drawCardsPerTurnHint: "Kartu yang diambil di awal tiap giliran (tangan kosong selalu ambil 5)",
     moneyGoal: "Target Uang",
     moneyGoalHint:
-      "Pemain pertama yang menabung sebanyak ini di bank menang, di samping aturan set. Nonaktif secara default.",
+      "Untuk menang, selain set yang dibutuhkan, kamu juga harus punya uang sebanyak ini di bank. Nonaktif secara default.",
     deckCount: "Jumlah Dek",
     deckCountHint:
       "Berapa dek penuh yang dikocok bersama. Lebih banyak kartu, permainan lebih lama.",

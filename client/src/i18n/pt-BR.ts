@@ -272,7 +272,7 @@ export const ptBR: Translations = {
     drawCardsPerTurnHint: "Cartas compradas no início de cada turno (mão vazia sempre compra 5)",
     moneyGoal: "Meta de dinheiro",
     moneyGoalHint:
-      "O primeiro jogador a juntar essa quantia no banco vence, além da regra dos conjuntos. Desativado por padrão.",
+      "Para vencer, você também precisa ter essa quantia no banco, além dos conjuntos exigidos. Desativado por padrão.",
     deckCount: "Baralhos",
     deckCountHint:
       "Quantos baralhos completos são embaralhados juntos. Mais cartas, partidas mais longas.",
