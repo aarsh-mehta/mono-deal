@@ -1,0 +1,11 @@
+[bot] Seat0: pass go > property lightBlue > wildcard as orange (20.1 vs 12.6 for ending now) | alternatives: pass go 20.1; property lightBlue 16.7; wildcard as orange 16.1
+[bot] Seat0: property lightBlue > wildcard as orange (20.9 vs 15.9 for ending now) | alternatives: property lightBlue 20.9; wildcard as orange 20.3; property red 20.0
+[bot] Seat0: birthday > sly deal Seat1 pink > debt collector on Seat2 (32.2 vs 5.6 for ending now) | alternatives: birthday 32.2; debt collector on Seat1 22.1; debt collector on Seat2 16.5
+[bot] Seat0: bank money 4M > debt collector on Seat1 (41.3 vs 30.4 for ending now) | alternatives: bank money 4M 41.3; bank debtCollector 3M 41.2; bank money 3M 41.2
+[bot] Seat0: pass go > bank money 4M > sly deal Seat3 darkBlue (26.4 vs 19.0 for ending now) | alternatives: pass go 26.4; sly deal Seat3 darkBlue 24.6; bank money 4M 22.9
+[bot] Seat0: wildcard as utility > pass go (32.6 vs 20.0 for ending now) | alternatives: wildcard as utility 32.6; sly deal Seat3 darkBlue 25.7; bank money 4M 24.7
+[bot] Seat0: end the turn (30.9 vs 30.9 for ending now) | alternatives: flip wildcard to railroad 20.7; flip wildcard to pink 18.7
+[bot] Seat0: bank hotel 4M > sly deal Seat2 darkBlue > wildcard as darkBlue (903.7 vs 17.7 for ending now) | alternatives: bank hotel 4M 903.7; sly deal Seat2 darkBlue 903.3; sly deal Seat3 darkBlue 729.5
+[bot] Seat0: wildcard as darkBlue (1000.0 vs 28.6 for ending now) | alternatives: wildcard as darkBlue 1000.0; pass go 30.4; bank money 2M 28.6
+planner wins   1/1 finished = 100.0%  (95% CI 20.7% to 100.0%)
+mean turns     13.0

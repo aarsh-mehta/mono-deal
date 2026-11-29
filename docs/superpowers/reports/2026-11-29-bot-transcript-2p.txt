@@ -1,0 +1,15 @@
+[bot] Seat0: pass go > property lightBlue > wildcard as orange (20.1 vs 12.6 for ending now) | alternatives: pass go 20.1; property lightBlue 16.7; wildcard as orange 16.1
+[bot] Seat0: property lightBlue > wildcard as orange (20.9 vs 15.9 for ending now) | alternatives: property lightBlue 20.9; wildcard as orange 20.3; property red 20.0
+[bot] Seat0: debt collector on Seat1 > bank slyDeal 3M > bank money 4M (27.2 vs 13.6 for ending now) | alternatives: debt collector on Seat1 27.2; property red 25.1; sly deal Seat1 utility 23.1
+[bot] Seat0: bank slyDeal 3M > bank money 4M (29.3 vs 27.4 for ending now) | alternatives: bank slyDeal 3M 29.3; bank money 4M 27.9; bank birthday 2M 27.6
+[bot] Seat0: bank money 3M > birthday > flip wildcard to pink (34.5 vs 32.0 for ending now) | alternatives: bank money 3M 34.5; birthday 34.4; bank birthday 2M 32.2
+[bot] Seat0: flip wildcard to pink (35.2 vs 32.9 for ending now) | alternatives: flip wildcard to pink 35.2; property red 31.8; property yellow 31.8
+[bot] Seat0: property pink > rent lightBlue (48.7 vs 35.2 for ending now) | alternatives: property pink 48.7; rent lightBlue 38.0; property yellow 36.3
+[bot] Seat0: end the turn (49.7 vs 49.7 for ending now) | alternatives: property railroad 48.4; property red 47.9; property yellow 47.9
+[bot] Seat0: property yellow > property yellow (45.2 vs 44.2 for ending now) | alternatives: property yellow 45.2; bank money 4M 43.7; property orange 43.6
+[bot] Seat0: wildcard as yellow > pass go (63.1 vs 47.8 for ending now) | alternatives: wildcard as yellow 63.1; pass go 50.9; bank passGo 1M 47.9
+[bot] Seat0: end the turn (63.2 vs 63.2 for ending now) | alternatives: bank money 1M 63.1; bank money 4M 62.6; property orange 62.1
+[bot] Seat0: bank money 2M > bank money 1M (46.9 vs 43.6 for ending now) | alternatives: bank money 2M 46.9; bank money 1M 45.8; bank money 4M 45.4
+[bot] Seat0: deal breaker Seat1 darkBlue (719.5 vs 14.3 for ending now) | alternatives: deal breaker Seat1 railroad 719.5; deal breaker Seat1 darkBlue 719.5; wild rent yellow on Seat1 521.4
+planner wins   1/1 finished = 100.0%  (95% CI 20.7% to 100.0%)
+mean turns     15.0

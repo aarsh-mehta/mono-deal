@@ -28,6 +28,20 @@ describe("arena", () => {
     expect(stable(again)).toEqual(stable(first));
   }, 120_000);
 
+  it("stops a game that cannot finish and counts it as a stall", async () => {
+    const result = await runArena({
+      games: 2,
+      players: 2,
+      seed: 3,
+      maxMoves: 400,
+      // A 150M goal with one deck is out of reach for everybody.
+      settings: { moneyGoal: 150, setsToWin: 5, deckCount: 1 },
+    });
+    expect(result.stalls).toBe(2);
+    expect(result.finished).toBe(0);
+    expect(result.exceptions).toBe(0);
+  }, 20_000);
+
   it("wilson95 brackets the observed rate", () => {
     const [lo, hi] = wilson95(65, 100);
     expect(lo).toBeLessThan(0.65);

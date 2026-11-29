@@ -20,8 +20,10 @@ export interface ArenaOptions {
   seed: number;
   /** Settings for every game, or "matrix" to draw them from the settings region per game. */
   settings?: Partial<GameSettings> | "matrix";
-  /** Driver rounds before a game counts as a stall (default 400). */
-  maxRounds?: number;
+  /** Everybody plays the old bot (no planner), to see how it fares under the same settings. */
+  allLegacy?: boolean;
+  /** Bot moves in one game before it is stopped and counted as a stall (default 3000; a game is about 200). */
+  maxMoves?: number;
 }
 
 export interface ArenaResult {
@@ -33,8 +35,10 @@ export interface ArenaResult {
   winRate: number;
   ci95: [number, number];
   meanTurns: number;
-  /** Games that hit the round cap without a winner. */
+  /** Games stopped at the move budget without a winner. */
   stalls: number;
+  /** Which games those were, with their settings, so a stall can be replayed. */
+  stalledGames: { game: number; settings: Partial<GameSettings> }[];
   /** Errors the bot driver logged. */
   exceptions: number;
   rejectedCandidates: number;
@@ -101,7 +105,7 @@ const quantile = (xs: number[], q: number) =>
  * reproduced, and run through the same bot driver the server uses.
  */
 export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
-  const maxRounds = options.maxRounds ?? 400;
+  const maxMoves = options.maxMoves ?? 3000;
   const realRandom = Math.random;
   const realError = console.error;
   let exceptions = 0;
@@ -112,7 +116,7 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
   const rejectedBefore = simStats.rejected;
   let plannerWins = 0;
   let finished = 0;
-  let stalls = 0;
+  const stalledGames: ArenaResult["stalledGames"] = [];
   let turns = 0;
 
   try {
@@ -125,7 +129,7 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
       const extra = options.settings === "matrix" ? regionSettings(rng) : (options.settings ?? {});
       Object.assign(game.settings, extra, { botSpeed: "instant", turnTimer: 0 });
 
-      const plannerSeat = g % options.players;
+      const plannerSeat = options.allLegacy ? -1 : g % options.players;
       const planner = new PlannerBot(engine, {
         plan: async (...args) => {
           const start = performance.now();
@@ -146,11 +150,14 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
       engine.startGame(game);
 
       let lastTurn = "";
+      let moves = 0;
+      // Past the move budget the room "disappears", which ends the driver's loop.
       const driver = createBotDriver({
-        getRoom: (c) => (c === code ? game : null),
+        getRoom: (c) => (c === code && moves <= maxMoves ? game : null),
         engine,
         bot: new RoutedBot(strategies),
         onChange: () => {
+          moves++;
           const key = `${game.currentPlayerIndex}:${game.turn?.playerId}`;
           if (key !== lastTurn && game.turn) {
             lastTurn = key;
@@ -160,15 +167,13 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
         retryDelayMs: 0,
       });
 
-      for (let round = 0; round < maxRounds && game.phase !== GamePhase.Finished; round++) {
-        await driver.check(code);
-        await driver.idle(code);
-      }
+      await driver.check(code);
+      await driver.idle(code);
       if (game.phase === GamePhase.Finished && game.winner) {
         finished++;
-        if (game.winner === [...strategies].find(([, s]) => s === planner)![0]) plannerWins++;
+        if (game.winner === [...strategies].find(([, s]) => s === planner)?.[0]) plannerWins++;
       } else {
-        stalls++;
+        stalledGames.push({ game: g, settings: { ...game.settings } });
       }
     }
   } finally {
@@ -183,7 +188,8 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
     winRate: finished === 0 ? 0 : plannerWins / finished,
     ci95: wilson95(plannerWins, finished),
     meanTurns: options.games === 0 ? 0 : turns / options.games,
-    stalls,
+    stalls: stalledGames.length,
+    stalledGames,
     exceptions,
     rejectedCandidates: simStats.rejected - rejectedBefore,
     decisionMs: {
