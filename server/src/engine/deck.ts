@@ -126,6 +126,34 @@ export function createDeck(copies = 1): Card[] {
   return cards;
 }
 
+/**
+ * What a card is, ignoring which copy it is: type, value and colours. Two
+ * copies of the same card share a signature, so a player can count what is
+ * still unseen without knowing any card's id.
+ */
+export function cardSignature(card: Card): string {
+  const colors = card.colors ? [...card.colors].sort().join(",") : "";
+  return `${card.type}|${card.value}|${colors}`;
+}
+
+/**
+ * How many of each signature `copies` full decks hold. Builds a deck without
+ * disturbing the id counter, so it is safe to call in the middle of a game.
+ */
+export function deckSignatureCounts(copies: number): Map<string, number> {
+  const savedId = nextId;
+  const counts = new Map<string, number>();
+  try {
+    for (const card of buildDeck()) {
+      const sig = cardSignature(card);
+      counts.set(sig, (counts.get(sig) ?? 0) + copies);
+    }
+  } finally {
+    nextId = savedId;
+  }
+  return counts;
+}
+
 export function shuffleDeck(cards: Card[]): Card[] {
   const shuffled = [...cards];
   for (let i = shuffled.length - 1; i > 0; i--) {
