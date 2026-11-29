@@ -155,6 +155,19 @@ file so they can be tuned by the arena:
 - **Hand quality.** Cards that will be useful next turn (a matching rent card,
   a property for a set in progress, Just Say No kept for defence) are worth
   more than their face value; dead cards are worth less.
+- **An empty hand is a fresh hand.** A player who starts their turn with no
+  cards draws 5 instead of the usual `drawCardsPerTurn` (2 by default;
+  `startTurn` in the engine). So ending a turn with an empty hand is worth
+  `5 - drawCardsPerTurn` extra cards, and a person plays toward it: with three
+  cards left and three moves, play all three rather than keep one back for no
+  reason. The evaluation counts this bonus for the position after the bot's
+  last move, so the planner finds "play everything" plans on its own. It is
+  weighed against what holding a card is worth, not placed above it: a bot
+  does not throw away a Just Say No or a Deal Breaker just to empty its hand,
+  but it does bank the dead card that stands between it and an empty one.
+  Pass Go counts too: it draws two, so playing it can also be what empties or
+  refills the hand. The bonus is computed from the settings, so it is smaller
+  with a high `drawCardsPerTurn` and gone at 5.
 - **Safety.** A complete set exposed to Deal Breaker; a small bank against
   rent from an opponent with a strong set; cards on the table that are cheap to
   lose versus costly.
@@ -241,8 +254,10 @@ release can be rolled back with one environment variable.
 1. **Scenario tests, one per habit.** Hand-built game states with the real
    engine, asserting the bot: does not swap equal cards; pays exactly 5M from
    5M+4M; holds Just Say No; moves a wildcard onto the nearly complete set when
-   it has a matching rent card; picks the highest-rent colour; and so on. Each
-   named habit has at least one test that fails on the old bot.
+   it has a matching rent card; picks the highest-rent colour; plays out its
+   last three cards (all three moves) so it starts the next turn with five
+   fresh ones, but keeps a Just Say No rather than empty its hand for it; and
+   so on. Each named habit has at least one test that fails on the old bot.
 2. **Money-goal and settings tests.** With a goal set and the sets done, the bot
    banks; with the bank done and sets missing, it plays properties. The same for
    `setsToWin`, duplicates off, `wildcardFlipCountsAsMove`.
@@ -286,3 +301,29 @@ for the fallback and the arena.
   figures.
 - `BOT_STRATEGY` is a rollback switch, off the user-facing settings.
 - The legacy bot stays in the code only as a fallback and an arena opponent.
+
+Calls added after the reviewer read the design:
+
+- **The arena is a report, not a gate that loops forever.** The hard gates are
+  the scenario tests, the fairness test, zero stalls/exceptions and the time
+  budget. The win-rate figures are targets: the builder tunes for at most three
+  rounds, then stops and hands over the arena output and `DEBUG_BOT=1`
+  transcripts, so the owner judges "does it look sensible" before more tuning.
+  Tuning is not allowed to buy win rate with play that reads as odd.
+- **Settings region.** The stress test and arena cover the settings a real game
+  can finish under: `moneyGoal` up to 60, `setsToWin` up to 4, `deckCount` 1 to
+  4, players 2 to 6, all the boolean rules. Outside that region (for example a
+  150M goal with one deck, which holds only about 190M of bankable cards, and
+  which no bot can finish) passing means: no stall, no exception, and the bot
+  keeps playing sets; a turn cap ends the test. Detecting an unreachable goal
+  and ignoring it is left to the builder.
+- **Time budget.** Overrunning the soft limit plays the best plan found so far;
+  only a thrown error or the hard limit falls back to the legacy bot.
+- **`scripts/fly-deploy.mjs` is in scope** for one small change: pass
+  `BOT_STRATEGY` through to the machine's environment (default `planner`) and
+  one line in `docs/DEPLOY.md`, so the rollback switch is real. Each deploy
+  rewrites the machine's environment, so a hand-set variable would be lost.
+- Per-bot-instance strategy, so the existing stress test can stay on the legacy
+  bot while a new planner stress run covers the new one; the legacy bot is
+  frozen as the arena baseline; free moves (wildcard flips, building moves) are
+  capped per turn in the search; bots still never target a disconnected player.
