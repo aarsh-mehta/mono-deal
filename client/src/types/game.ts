@@ -54,7 +54,10 @@ export interface GameSettings {
   setsToWin: number;
   requireHouseBeforeHotel: boolean;
   drawCardsPerTurn: number;
-  /** Bank total (in M) that wins the game outright. 0 turns the objective off. */
+  /**
+   * Bank total (in M) a player needs in their bank in addition to the required
+   * sets. 0 turns the requirement off.
+   */
   moneyGoal: number;
   /** Number of full decks shuffled together (1-4). Not the draw-pile size. */
   deckCount: number;
