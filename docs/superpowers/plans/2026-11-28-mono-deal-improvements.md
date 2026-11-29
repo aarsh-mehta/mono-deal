@@ -34,7 +34,7 @@
 
 **My calls (correct me in review):**
 - A new `MOVE_BUILDING` message rather than extending `REARRANGE_PROPERTY` (I recommended this; you didn't object).
-- The money objective: a player wins when the cards in their bank total at least `moneyGoal`. It is checked for the player who just banked or just received money. It works alongside the sets rule and whichever happens first ends the game.
+- The money objective: a player wins only when they hold the required sets and the cards in their bank total at least `moneyGoal`. It is checked for the player who just banked or just received money, and for the player whose sets just changed; whichever of the two requirements is met last ends the game (revised 2026-11-29 per product owner: the money goal is required in addition to the sets).
 - A stack moved to a set with duplicates of that color goes to the first complete set of that color that can take it.
 - "Wildcard drag slows the game" means the drag interaction is laggy. If you meant something else, say so before Task 10.
 - Card faces keep the existing `--p-*` property colors (so themes still recolor bands) and use the uploaded file's hex values for money and action backgrounds. Description text on action faces uses the existing translated subtitles, not the long English sentences in the HTML.

@@ -48,7 +48,10 @@ export interface GameSettings {
   setsToWin: number;
   requireHouseBeforeHotel: boolean;
   drawCardsPerTurn: number;
-  /** Bank total that wins the game outright. 0 turns the objective off. */
+  /**
+   * Bank total a player needs in addition to the required sets: they win only
+   * with both. 0 turns the requirement off, leaving the sets rule alone.
+   */
   moneyGoal: number;
   /** Full 106-card decks dealt into one pile. */
   deckCount: number;
@@ -68,7 +71,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   deckCount: 1,
 };
 
-/** What a player has banked. Properties and cards in hand do not count. */
+/**
+ * What a player has banked, the money half of the win (see `moneyGoal`).
+ * Properties and cards in hand do not count.
+ */
 export function bankTotal(player: Pick<Player, "bank">): number {
   let total = 0;
   for (const card of player.bank) total += card.value;
@@ -117,8 +123,8 @@ export function sanitizeSettings(input: unknown): Partial<GameSettings> {
   int("movesPerTurn", 1, 5);
   int("setsToWin", 1, 5);
   int("drawCardsPerTurn", 1, 5);
-  // 0 is "off". A goal under 10M would end the game on the first card banked,
-  // so 1-9 snap up to the 10M floor rather than down to off.
+  // 0 is "off". A goal of 1-9M asks for next to nothing on top of the sets, so
+  // those snap up to the 10M floor rather than down to off.
   int("moneyGoal", 0, 150);
   if (out.moneyGoal !== undefined && out.moneyGoal > 0 && out.moneyGoal < 10) {
     out.moneyGoal = 10;

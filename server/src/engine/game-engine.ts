@@ -654,7 +654,8 @@ export class GameEngine {
     player.bank.push(card);
     this.incrementPlays(state);
     this.checkWin(state, player);
-    // A winning bank ends the game; don't hand the turn on from a finished one.
+    // A bank that completes the win ends the game; don't hand the turn on from
+    // a finished one.
     if (state.phase === GamePhase.Playing) this.tryAutoEndTurn(state);
     state.lastActivityAt = Date.now();
   }
@@ -1653,7 +1654,8 @@ export class GameEngine {
 
     if (countsAsMove) this.incrementPlays(state);
     this.checkWin(state, player);
-    // A winning bank ends the game; don't hand the turn on from a finished one.
+    // A bank that completes the win ends the game; don't hand the turn on from
+    // a finished one.
     if (countsAsMove && state.phase === GamePhase.Playing) {
       this.tryAutoEndTurn(state);
     }
@@ -2168,6 +2170,14 @@ export class GameEngine {
     return total;
   }
 
+  /**
+   * Finish the game for `player` if they now meet every winning condition:
+   * `setsToWin` complete sets (distinct colours unless duplicates are allowed)
+   * and, when a money goal is set, a bank of at least that much. The money goal
+   * is a second requirement, not another way to win, so whichever half is met
+   * last is what ends the game. Run it right after anything that can grow the
+   * player's sets or bank, before the turn is allowed to end.
+   */
   checkWin(state: GameState, player: Player): void {
     const completeSets = player.properties.filter((s) => isSetComplete(s));
 
@@ -2179,13 +2189,10 @@ export class GameEngine {
       winCount = uniqueColors.size;
     }
 
-    if (winCount >= state.settings.setsToWin) {
-      state.phase = GamePhase.Finished;
-      state.winner = player.id;
-    } else if (
-      (state.settings.moneyGoal ?? 0) > 0 &&
-      bankTotal(player) >= state.settings.moneyGoal
-    ) {
+    const moneyGoal = state.settings.moneyGoal ?? 0;
+    const hasMoney = moneyGoal <= 0 || bankTotal(player) >= moneyGoal;
+
+    if (winCount >= state.settings.setsToWin && hasMoney) {
       state.phase = GamePhase.Finished;
       state.winner = player.id;
     }

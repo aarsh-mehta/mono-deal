@@ -4017,12 +4017,59 @@ describe("GameEngine", () => {
       expect(hasHouse.house).not.toBe(house);
     });
 
+    // The money goal is a second requirement on top of the sets, so every
+    // winning move here starts from a player who already holds three complete
+    // sets and is only short of the bank.
     describe("with a money goal", () => {
-      it("banking a stack can win a money-goal game", () => {
+      /** Brown and Dark Blue complete, plus a Red set carrying `opts`. */
+      function threeSets(
+        player: Player,
+        opts: { house?: boolean; hotel?: boolean },
+      ): PropertySet {
+        placeCompleteSet(player, PropertyColor.Brown);
+        placeCompleteSet(player, PropertyColor.DarkBlue);
+        return placeCompleteSet(player, PropertyColor.Red, opts);
+      }
+
+      it("banking a stack that lifts the bank to the goal wins when the sets are complete", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 11;
+        const player = currentPlayer(state);
+        player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        const from = threeSets(player, { house: true, hotel: true });
+
+        // The whole stack travels together: 4M + 3M house + 4M hotel = 11M.
+        engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
+
+        expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(11);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("banking a stack that leaves the bank one short of the goal plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 12;
+        const player = currentPlayer(state);
+        player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        const from = threeSets(player, { house: true, hotel: true });
+
+        engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
+
+        expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(11);
+        expect(player.properties.filter((s) => isSetComplete(s))).toHaveLength(
+          3,
+        );
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("banking a stack that reaches the goal does not win without enough sets", () => {
         const { state, engine } = startTestGame(2);
         state.settings.moneyGoal = 10;
         const player = currentPlayer(state);
         player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
+        // Two complete sets, one short of the three that are needed.
+        placeCompleteSet(player, PropertyColor.Brown);
         const from = placeCompleteSet(player, PropertyColor.Red, {
           house: true,
           hotel: true,
@@ -4030,25 +4077,24 @@ describe("GameEngine", () => {
 
         engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
 
-        expect(state.phase).toBe(GamePhase.Finished);
-        expect(state.winner).toBe(player.id);
+        expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(11);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
       });
 
       it("does not pass the turn on after a winning move that cost a play", () => {
         const { state, engine } = startTestGame(2);
-        state.settings.moneyGoal = 10;
+        state.settings.moneyGoal = 11;
         state.settings.wildcardFlipCountsAsMove = true;
         state.settings.movesPerTurn = 1;
         const player = currentPlayer(state);
         player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
-        const from = placeCompleteSet(player, PropertyColor.Red, {
-          house: true,
-          hotel: true,
-        });
+        const from = threeSets(player, { house: true, hotel: true });
 
         engine.moveBuilding(state, player.id, from.house!.id, toBank);
 
         expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
         expect(state.turn!.playerId).toBe(player.id);
       });
 
@@ -4057,14 +4103,27 @@ describe("GameEngine", () => {
         state.settings.moneyGoal = 10;
         const player = currentPlayer(state);
         player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
-        const from = placeCompleteSet(player, PropertyColor.Red, {
-          house: true,
-        });
+        const from = threeSets(player, { house: true });
+
+        engine.moveBuilding(state, player.id, from.house!.id, toBank);
+
+        expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(7);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("still passes the turn on after a move that cost a play but did not win", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 30;
+        state.settings.wildcardFlipCountsAsMove = true;
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        const from = threeSets(player, { house: true });
 
         engine.moveBuilding(state, player.id, from.house!.id, toBank);
 
         expect(state.phase).toBe(GamePhase.Playing);
-        expect(state.winner).toBeNull();
+        expect(state.turn!.playerId).not.toBe(player.id);
       });
     });
   });
@@ -4286,194 +4345,45 @@ describe("GameEngine", () => {
   // Money objective
   // -------------------------------------------------------------------------
   describe("Money objective", () => {
+    // The money goal is a second requirement on top of the sets, not another
+    // way to win: a player wins only when they hold setsToWin complete sets AND
+    // (with a goal set) have at least that much in the bank. Whichever half
+    // comes last ends the game, at that moment.
     function bankCard(player: Player, id: string, value: number): void {
       player.bank.push({ id, type: CardType.Money, value });
     }
 
-    it("is off by default: 57M in the bank does not end the game", () => {
-      const { state, engine } = startTestGame(2);
-      const player = currentPlayer(state);
-      expect(state.settings.moneyGoal).toBe(0);
+    function bankTotalOf(player: Player): number {
+      return player.bank.reduce((n, c) => n + c.value, 0);
+    }
 
-      bankCard(player, "pile", 52);
-      const card = givePlayerCard(player, makeMoney(5));
-      engine.playCardToBank(state, player.id, card.id);
+    function completeSetCount(player: Player): number {
+      return player.properties.filter((s) => isSetComplete(s)).length;
+    }
 
-      expect(player.bank.reduce((n, c) => n + c.value, 0)).toBe(57);
-      expect(state.phase).toBe(GamePhase.Playing);
-      expect(state.winner).toBeNull();
-    });
+    const SET_COLORS = [
+      PropertyColor.Brown,
+      PropertyColor.DarkBlue,
+      PropertyColor.Green,
+      PropertyColor.LightBlue,
+      PropertyColor.Pink,
+    ];
 
-    it("banking a 10M card at a goal of 10 wins the game", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-
-      const card = givePlayerCard(player, makeMoney(10));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.winner).toBe(player.id);
-    });
-
-    it("a bank of 9M carries on at a goal of 10", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-
-      const card = givePlayerCard(player, makeMoney(9));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Playing);
-      expect(state.winner).toBeNull();
-    });
-
-    it("the card that takes a bank from 9M to 10M ends the game", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-
-      const nine = givePlayerCard(player, makeMoney(9));
-      engine.playCardToBank(state, player.id, nine.id);
-      expect(state.phase).toBe(GamePhase.Playing);
-
-      const one = givePlayerCard(player, makeMoney(1));
-      engine.playCardToBank(state, player.id, one.id);
-
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.winner).toBe(player.id);
-    });
-
-    it("an action card banked for its value counts toward the goal", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-
-      bankCard(player, "pile", 7);
-      const card = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.winner).toBe(player.id);
-    });
-
-    it("does not pass the turn on after the winning bank", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      state.settings.movesPerTurn = 1;
-      const player = currentPlayer(state);
-
-      const card = givePlayerCard(player, makeMoney(10));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.turn?.playerId).toBe(player.id);
-    });
-
-    it("still passes the turn on when a bank falls short of the goal", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      state.settings.movesPerTurn = 1;
-      const player = currentPlayer(state);
-
-      const card = givePlayerCard(player, makeMoney(9));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Playing);
-      expect(state.turn?.playerId).not.toBe(player.id);
-    });
-
-    it("properties and hand cards do not count toward the goal", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-
-      // Incomplete sets worth 12M, and 20M of money still in hand.
-      for (const color of [
-        PropertyColor.DarkBlue,
-        PropertyColor.Green,
-        PropertyColor.Utility,
-      ]) {
-        player.properties.push({
-          color,
-          cards: [
-            {
-              id: `own_${color}`,
-              type: CardType.Property,
-              value: 4,
-              colors: [color],
-            },
-          ],
-          house: null,
-          hotel: null,
-        });
+    /** `n` complete sets, each a different colour, straight onto the table. */
+    function giveSets(player: Player, n: number): void {
+      for (const color of SET_COLORS.slice(0, n)) {
+        giveCompleteSet(player, color);
       }
-      givePlayerCard(player, makeMoney(10));
-      givePlayerCard(player, makeMoney(10));
+    }
 
-      const card = givePlayerCard(player, makeMoney(1));
-      engine.playCardToBank(state, player.id, card.id);
-
-      expect(state.phase).toBe(GamePhase.Playing);
-      expect(state.winner).toBeNull();
-    });
-
-    it("a payment that lifts the receiver's bank to the goal makes them the winner", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 10;
-      const player = currentPlayer(state);
-      const target = state.players.find((p) => p.id !== player.id)!;
-
-      bankCard(player, "have", 6);
-      bankCard(target, "owed", 5);
-
-      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
-      engine.playActionCard(state, player.id, {
-        action: "debtCollector",
-        cardId: dc.id,
-        targetPlayerId: target.id,
-      });
-      expect(state.phase).toBe(GamePhase.Playing);
-
-      engine.respondPayWithCards(state, target.id, ["owed"]);
-
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.winner).toBe(player.id);
-    });
-
-    it("a payment that leaves the receiver short of the goal does not end the game", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 12;
-      const player = currentPlayer(state);
-      const target = state.players.find((p) => p.id !== player.id)!;
-
-      bankCard(player, "have", 6);
-      bankCard(target, "owed", 5);
-
-      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
-      engine.playActionCard(state, player.id, {
-        action: "debtCollector",
-        cardId: dc.id,
-        targetPlayerId: target.id,
-      });
-      engine.respondPayWithCards(state, target.id, ["owed"]);
-
-      expect(state.phase).toBe(GamePhase.Playing);
-      expect(state.winner).toBeNull();
-    });
-
-    it("winning on sets still works with a money goal set", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.moneyGoal = 100;
-      const player = currentPlayer(state);
-
-      giveCompleteSet(player, PropertyColor.Brown);
-      giveCompleteSet(player, PropertyColor.DarkBlue);
+    /** Two complete sets and one of the two Utilities: a card short of three. */
+    function giveTwoSetsAndAHalf(player: Player): void {
+      giveSets(player, 2);
       player.properties.push({
         color: PropertyColor.Utility,
         cards: [
           {
-            id: "u1_money",
+            id: "u_half",
             type: CardType.Property,
             value: 2,
             colors: [PropertyColor.Utility],
@@ -4482,6 +4392,14 @@ describe("GameEngine", () => {
         house: null,
         hotel: null,
       });
+    }
+
+    /** The card that completes the third set of `giveTwoSetsAndAHalf`. */
+    function playLastUtility(
+      state: GameState,
+      engine: GameEngine,
+      player: Player,
+    ): void {
       const card = givePlayerCard(
         player,
         makeProperty(PropertyColor.Utility, 2),
@@ -4492,9 +4410,388 @@ describe("GameEngine", () => {
         card.id,
         PropertyColor.Utility,
       );
+    }
 
-      expect(state.phase).toBe(GamePhase.Finished);
-      expect(state.winner).toBe(player.id);
+    function bankMoney(
+      state: GameState,
+      engine: GameEngine,
+      player: Player,
+      value: number,
+    ): void {
+      const card = givePlayerCard(player, makeMoney(value));
+      engine.playCardToBank(state, player.id, card.id);
+    }
+
+    describe("with the goal off", () => {
+      it("is off by default: 57M in the bank does not end the game", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        expect(state.settings.moneyGoal).toBe(0);
+
+        bankCard(player, "pile", 52);
+        bankMoney(state, engine, player, 5);
+
+        expect(bankTotalOf(player)).toBe(57);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("a fortune in the bank never ends a game below the sets target", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        giveSets(player, 2);
+
+        bankCard(player, "pile", 150);
+        bankMoney(state, engine, player, 10);
+
+        expect(completeSetCount(player)).toBe(2);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("the third set wins on an empty bank, as it always did", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        giveTwoSetsAndAHalf(player);
+        expect(bankTotalOf(player)).toBe(0);
+
+        playLastUtility(state, engine, player);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+    });
+
+    describe("sets complete, bank short of the goal", () => {
+      it("completing the last set while short of the goal plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveTwoSetsAndAHalf(player);
+        bankCard(player, "pile", 9);
+
+        playLastUtility(state, engine, player);
+
+        expect(completeSetCount(player)).toBe(3);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("banking a card that stays short of the goal plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+        bankCard(player, "pile", 4);
+
+        bankMoney(state, engine, player, 5);
+
+        expect(bankTotalOf(player)).toBe(9);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("still passes the turn on when a bank falls short of the goal", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+
+        bankMoney(state, engine, player, 9);
+
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.turn?.playerId).not.toBe(player.id);
+      });
+
+      it("properties and hand cards do not count toward the goal", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+
+        // Three complete sets worth 4M a card, and 20M of money still in hand.
+        for (const color of SET_COLORS.slice(0, 3)) {
+          giveCompleteSet(player, color, 4);
+        }
+        givePlayerCard(player, makeMoney(10));
+        givePlayerCard(player, makeMoney(10));
+
+        // 1M banked: only the bank counts, however much sits elsewhere.
+        bankMoney(state, engine, player, 1);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+
+        // 9M more makes exactly 10M in the bank.
+        bankMoney(state, engine, player, 9);
+        expect(bankTotalOf(player)).toBe(10);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+    });
+
+    describe("money completing last", () => {
+      it("banking the missing money wins at exactly the goal, not a million before", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+        bankCard(player, "pile", 4);
+
+        bankMoney(state, engine, player, 5);
+        expect(bankTotalOf(player)).toBe(9);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+
+        bankMoney(state, engine, player, 1);
+        expect(bankTotalOf(player)).toBe(10);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("banking a 10M card at a goal of 10 wins when the sets are complete", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+
+        bankMoney(state, engine, player, 10);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("an action card banked for its value counts toward the goal", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+        bankCard(player, "pile", 7);
+
+        const card = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playCardToBank(state, player.id, card.id);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("does not pass the turn on after the winning bank", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+
+        bankMoney(state, engine, player, 10);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.turn?.playerId).toBe(player.id);
+      });
+
+      it("a payment that lifts the receiver's bank to the goal makes them the winner", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        const target = state.players.find((p) => p.id !== player.id)!;
+        giveSets(player, 3);
+
+        bankCard(player, "have", 6);
+        bankCard(target, "owed", 5);
+
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        expect(state.phase).toBe(GamePhase.Playing);
+
+        engine.respondPayWithCards(state, target.id, ["owed"]);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("a payment that leaves the receiver short of the goal does not end the game", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 12;
+        const player = currentPlayer(state);
+        const target = state.players.find((p) => p.id !== player.id)!;
+        giveSets(player, 3);
+
+        bankCard(player, "have", 6);
+        bankCard(target, "owed", 5);
+
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        engine.respondPayWithCards(state, target.id, ["owed"]);
+
+        expect(bankTotalOf(player)).toBe(11);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+    });
+
+    describe("bank at the goal, too few sets", () => {
+      it("a bank that reaches the goal with no sets plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+
+        bankMoney(state, engine, player, 10);
+
+        expect(bankTotalOf(player)).toBe(10);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("a huge bank with two sets plays on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 2);
+        bankCard(player, "pile", 100);
+
+        bankMoney(state, engine, player, 10);
+
+        expect(bankTotalOf(player)).toBe(110);
+        expect(completeSetCount(player)).toBe(2);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("a payment that lifts the bank to the goal does not win without the sets", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        const target = state.players.find((p) => p.id !== player.id)!;
+        giveSets(player, 2);
+
+        bankCard(player, "have", 6);
+        bankCard(target, "owed", 5);
+
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        engine.respondPayWithCards(state, target.id, ["owed"]);
+
+        expect(bankTotalOf(player)).toBe(11);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("completing the last set afterwards wins", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.moneyGoal = 30;
+        const player = currentPlayer(state);
+        giveTwoSetsAndAHalf(player);
+        bankCard(player, "pile", 50);
+
+        // The bank is well past the goal, but two sets are not three.
+        bankMoney(state, engine, player, 5);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+
+        playLastUtility(state, engine, player);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+    });
+
+    describe("without duplicate sets", () => {
+      /** Two Brown sets and a Dark Blue one: three complete, two colours. */
+      function giveTwoBrownAndDarkBlue(player: Player): void {
+        giveCompleteSet(player, PropertyColor.Brown);
+        giveCompleteSet(player, PropertyColor.Brown);
+        giveCompleteSet(player, PropertyColor.DarkBlue);
+      }
+
+      it("only distinct colours count toward the sets half, whatever the bank holds", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.allowDuplicateSets = false;
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveTwoBrownAndDarkBlue(player);
+
+        bankMoney(state, engine, player, 20);
+
+        expect(completeSetCount(player)).toBe(3);
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("a third distinct colour then wins on the money already banked", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.allowDuplicateSets = false;
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveTwoBrownAndDarkBlue(player);
+        player.properties.push({
+          color: PropertyColor.Utility,
+          cards: [
+            {
+              id: "u_half",
+              type: CardType.Property,
+              value: 2,
+              colors: [PropertyColor.Utility],
+            },
+          ],
+          house: null,
+          hotel: null,
+        });
+        bankCard(player, "pile", 20);
+
+        playLastUtility(state, engine, player);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
+
+      it("three distinct colours with the bank short of the goal play on", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.allowDuplicateSets = false;
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveSets(player, 3);
+        bankCard(player, "pile", 4);
+
+        bankMoney(state, engine, player, 5);
+
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(state.winner).toBeNull();
+      });
+
+      it("the same table wins on its duplicate sets when duplicates are allowed", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.allowDuplicateSets = true;
+        state.settings.moneyGoal = 10;
+        const player = currentPlayer(state);
+        giveTwoBrownAndDarkBlue(player);
+
+        bankMoney(state, engine, player, 20);
+
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+      });
     });
   });
 
@@ -4504,7 +4801,10 @@ describe("GameEngine", () => {
   // The winning card is often the one that spends the turn's last play: a rent
   // or debt payment lands, a steal completes a set. The turn must stay with the
   // winner then — handing it on would draw cards for the loser in a game that
-  // is already over, and leave them a live turn to act in.
+  // is already over, and leave them a live turn to act in. With a money goal
+  // set, "the winning card" is whichever one completes the second half of the
+  // win, the sets or the bank, and a play that completes only one half is no
+  // win at all: that turn passes on as usual.
   describe("Winning on the last play of a turn", () => {
     function lastPlay(moneyGoal = 0) {
       const { state, engine } = startTestGame(2);
@@ -4519,6 +4819,13 @@ describe("GameEngine", () => {
 
     function bankCard(player: Player, id: string, value: number): void {
       player.bank.push({ id, type: CardType.Money, value });
+    }
+
+    /** Three complete sets: the sets half of a win is met, money may be short. */
+    function threeSets(player: Player): void {
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      giveCompleteSet(player, PropertyColor.Green);
     }
 
     /** Two complete sets and half of a third, ready for one card to win. */
@@ -4578,6 +4885,7 @@ describe("GameEngine", () => {
 
     it("a debt payment that reaches the money goal leaves the turn with the winner", () => {
       const { state, engine, player, target } = lastPlay(10);
+      threeSets(player);
       bankCard(player, "have", 6);
       bankCard(target, "owed", 5);
       const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
@@ -4593,11 +4901,35 @@ describe("GameEngine", () => {
       expectWonWithTurnLeftAlone(state, player, before);
     });
 
+    it("a debt payment that reaches the money goal without the sets passes the turn on", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      bankCard(player, "have", 6);
+      bankCard(target, "owed", 5);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondPayWithCards(state, target.id, ["owed"]);
+
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+      expect(state.turn!.playerId).toBe(target.id);
+      expect(target.hand).toHaveLength(
+        targetHand + state.settings.drawCardsPerTurn,
+      );
+    });
+
     it("a rent payment that reaches the money goal leaves the turn with the winner", () => {
       const { state, engine, player, target } = lastPlay(10);
       bankCard(player, "have", 9);
       bankCard(target, "owed", 1);
-      giveCompleteSet(player, PropertyColor.Brown);
+      threeSets(player);
       const rent = givePlayerCard(player, makeRentWild());
       engine.playActionCard(state, player.id, {
         action: "rentWild",
@@ -4698,6 +5030,178 @@ describe("GameEngine", () => {
       engine.respondAcceptAction(state, target.id);
 
       expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    // With a money goal the steal is only half of the win. It ends the game
+    // when the bank is already at the goal, and is just a good play when not.
+    function giveSwapAwayRed(player: Player): void {
+      player.properties.push({
+        color: PropertyColor.Red,
+        cards: [
+          {
+            id: "swap_away",
+            type: CardType.Property,
+            value: 2,
+            colors: [PropertyColor.Red],
+          },
+        ],
+        house: null,
+        hotel: null,
+      });
+    }
+
+    function expectPlaysOn(
+      state: GameState,
+      next: Player,
+      handBefore: number,
+    ): void {
+      expect(state.phase).toBe(GamePhase.Playing);
+      expect(state.winner).toBeNull();
+      expect(state.turn!.playerId).toBe(next.id);
+      expect(next.hand).toHaveLength(
+        handBefore + state.settings.drawCardsPerTurn,
+      );
+    }
+
+    it("a debt payment that hands over the last property of a set wins when the bank already meets the goal", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      almostThreeSets(player);
+      bankCard(player, "have", 10);
+      giveTargetUtility(target);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
+      engine.playActionCard(state, player.id, {
+        action: "debtCollector",
+        cardId: dc.id,
+        targetPlayerId: target.id,
+      });
+      const before = snapshot(state);
+
+      engine.respondPayWithCards(state, target.id, ["u_want"]);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Sly Deal that completes the third set wins when the bank already meets the goal", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      almostThreeSets(player);
+      bankCard(player, "have", 10);
+      giveTargetUtility(target);
+      const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "slyDeal",
+        cardId: sly.id,
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Sly Deal that completes the third set does not win while the bank is a million short", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      almostThreeSets(player);
+      bankCard(player, "have", 9);
+      giveTargetUtility(target);
+      const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "slyDeal",
+        cardId: sly.id,
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondAcceptAction(state, target.id);
+
+      expect(player.properties.filter((s) => isSetComplete(s))).toHaveLength(3);
+      expectPlaysOn(state, target, targetHand);
+    });
+
+    it("a Force Deal that completes the third set wins when the bank already meets the goal", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      almostThreeSets(player);
+      giveSwapAwayRed(player);
+      bankCard(player, "have", 10);
+      giveTargetUtility(target);
+      const force = givePlayerCard(player, makeAction(CardType.ForceDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "forceDeal",
+        cardId: force.id,
+        myCardId: "swap_away",
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Force Deal that completes the third set does not win while the bank is a million short", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      almostThreeSets(player);
+      giveSwapAwayRed(player);
+      bankCard(player, "have", 9);
+      giveTargetUtility(target);
+      const force = givePlayerCard(player, makeAction(CardType.ForceDeal, 3));
+      engine.playActionCard(state, player.id, {
+        action: "forceDeal",
+        cardId: force.id,
+        myCardId: "swap_away",
+        targetPlayerId: target.id,
+        targetCardId: "u_want",
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondAcceptAction(state, target.id);
+
+      expect(player.properties.filter((s) => isSetComplete(s))).toHaveLength(3);
+      expectPlaysOn(state, target, targetHand);
+    });
+
+    it("a Deal Breaker that takes the third set wins when the bank already meets the goal", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      giveCompleteSet(target, PropertyColor.Green);
+      bankCard(player, "have", 10);
+      const db = givePlayerCard(player, makeAction(CardType.DealBreaker, 5));
+      engine.playActionCard(state, player.id, {
+        action: "dealBreaker",
+        cardId: db.id,
+        targetPlayerId: target.id,
+        targetSetColor: PropertyColor.Green,
+      });
+      const before = snapshot(state);
+
+      engine.respondAcceptAction(state, target.id);
+
+      expectWonWithTurnLeftAlone(state, player, before);
+    });
+
+    it("a Deal Breaker that takes the third set does not win while the bank is a million short", () => {
+      const { state, engine, player, target } = lastPlay(10);
+      giveCompleteSet(player, PropertyColor.Brown);
+      giveCompleteSet(player, PropertyColor.DarkBlue);
+      giveCompleteSet(target, PropertyColor.Green);
+      bankCard(player, "have", 9);
+      const db = givePlayerCard(player, makeAction(CardType.DealBreaker, 5));
+      engine.playActionCard(state, player.id, {
+        action: "dealBreaker",
+        cardId: db.id,
+        targetPlayerId: target.id,
+        targetSetColor: PropertyColor.Green,
+      });
+      const targetHand = target.hand.length;
+
+      engine.respondAcceptAction(state, target.id);
+
+      expect(player.properties.filter((s) => isSetComplete(s))).toHaveLength(3);
+      expectPlaysOn(state, target, targetHand);
     });
 
     it("a property that completes the third set on the last play leaves the turn with the winner", () => {
@@ -4808,6 +5312,7 @@ describe("GameEngine", () => {
 
     it("once the game is over the loser cannot act or take the win", () => {
       const { state, engine, player, target } = lastPlay(10);
+      threeSets(player);
       bankCard(player, "have", 6);
       bankCard(target, "owed", 5);
       const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
@@ -4830,7 +5335,9 @@ describe("GameEngine", () => {
     });
 
     it("a payment that does not win still passes the turn on after the last play", () => {
+      // Three sets, but 11M against a 100M goal: not a win, so the turn moves on.
       const { state, engine, player, target } = lastPlay(100);
+      threeSets(player);
       bankCard(player, "have", 6);
       bankCard(target, "owed", 5);
       const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
