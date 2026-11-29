@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts"
+    "start": "bun src/index.ts",
+    "bot-arena": "bun scripts/bot-arena.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
