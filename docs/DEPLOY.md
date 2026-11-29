@@ -1,0 +1,76 @@
+# Deploying: website on Vercel, game server on Fly.io
+
+The site is a static React build, but the game is not static: rooms live in the
+server's memory and play happens over a WebSocket. Vercel's functions can hold
+neither, so the pieces run in two places:
+
+| Piece | Where | How it reaches the other |
+| --- | --- | --- |
+| Website (`client/` build) | Vercel | `/api/*` is rewritten to the Fly app by `vercel.json`; the browser opens the WebSocket straight to Fly through `VITE_WS_URL` (a rewrite cannot carry a WebSocket) |
+| Game server (`server/`) | Fly.io, **one** machine | serves `/api`, `/ws` and `/health`; rooms are snapshotted to a Fly volume on shutdown |
+
+Live addresses: server `https://monodeal-game.fly.dev` (health at `/health`),
+website at the Vercel project's production domain.
+
+## Game server (Fly.io)
+
+One-time setup (already done for `monodeal-game`): create the app, a 1 GB volume
+named `data` in the machine's region, and public IPs.
+
+```bash
+FLY_API_TOKEN=... node scripts/fly-deploy.mjs "$(git rev-parse HEAD)"
+```
+
+The script creates the machine, or updates the existing one, to run the given
+commit. The machine runs the stock `oven/bun` image: on every boot it downloads
+that commit's source from GitHub, runs `bun install` in `server/` and starts the
+server. So:
+
+- the commit must be **pushed** and the GitHub repository must be **public**;
+- a deploy is "point the machine at a commit" (a restart, about a minute; rooms
+  come back from the snapshot on the volume, see README "Graceful Updates");
+- there must be **exactly one** machine, because rooms are in memory;
+- the machine keeps running (no auto-stop) and checks `/health` every 15 s.
+
+Defaults can be changed with `FLY_APP`, `FLY_REGION`, `GAME_REPO`. The volume's
+region is fixed when it is created; to move regions create a new volume there,
+and point the script at it (existing rooms are lost, they are not meant to
+outlive a deploy by more than a snapshot).
+
+Optional server settings are the environment variables in the README
+("Configuration"), set in `machineConfig()` in the script. `ADMIN_TOKEN` is not
+set, so the maintenance-notice endpoints stay off.
+
+## Website (Vercel)
+
+`vercel.json` builds `client/` with Bun and serves `client/dist`, with an SPA
+fallback and the `/api` rewrite. One project setting is needed: the environment
+variable
+
+```
+VITE_WS_URL=wss://monodeal-game.fly.dev/ws
+```
+
+(for Production and Preview). It is read at build time, so changing it needs a
+new deployment. Deploy with the Vercel CLI from the repository root, or connect
+the GitHub repository to the project in the Vercel dashboard for deployments on
+every push:
+
+```bash
+npx vercel deploy --prod
+```
+
+If the Fly app is ever renamed, update the rewrite destination in `vercel.json`
+and `VITE_WS_URL`.
+
+## Checks after a deploy
+
+- `https://monodeal-game.fly.dev/health` returns `{"status":"ok",...}`.
+- On the website, create a room, add a bot and start: the table should load and
+  the bot should play. A "Reconnecting…" banner that never clears means the
+  browser cannot reach `VITE_WS_URL`.
+
+## Costs
+
+Vercel's Hobby plan covers the website. On Fly, one `shared-cpu-1x` machine with
+512 MB, a 1 GB volume and the shared IPv4 address come to a few dollars a month.

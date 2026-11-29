@@ -3,6 +3,15 @@ import type { ServerMessage } from "../types/game";
 
 type MessageHandler = (message: ServerMessage) => void;
 
+/**
+ * Where the game server's WebSocket lives. Empty means "the page's own host",
+ * which is right when one server serves both the site and the game (Docker,
+ * local dev through the Vite proxy). Set `VITE_WS_URL` at build time, for
+ * example `wss://my-game.fly.dev/ws`, when the site is hosted on a different
+ * origin from the server — static hosts cannot proxy a WebSocket.
+ */
+const WS_URL: string = import.meta.env.VITE_WS_URL ?? "";
+
 /** How long a socket gets to answer a re-join before it is written off. */
 const PROBE_TIMEOUT_MS = 4000;
 
@@ -34,7 +43,7 @@ export function useWebSocket(
     if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    const ws = new WebSocket(WS_URL || `${protocol}//${window.location.host}/ws`);
 
     ws.onopen = () => {
       onOpenRef.current?.();

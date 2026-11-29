@@ -1,0 +1,11 @@
+# The website is built from client/ (plus the root package.json, which holds the
+# version the client reads). Everything else is the game server and tooling,
+# which run on Fly.io — see docs/DEPLOY.md.
+server
+docs
+scripts
+.github
+.superpowers
+Dockerfile
+docker-compose.yml
+docker-compose.remote.example.yml
