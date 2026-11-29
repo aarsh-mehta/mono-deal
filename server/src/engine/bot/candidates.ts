@@ -376,11 +376,13 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       }
     }
   }
-  const buildingCost = flipCosts ? 1 : 0;
-  if (buildingCost <= movesLeft) {
-    for (const set of me.properties) {
-      const stackId = set.house?.id ?? set.hotel?.id;
-      if (!stackId) continue;
+  // A stack costs a move for every card in it (a house and a hotel together are
+  // two), whatever the flip setting says: the engine refuses it otherwise.
+  for (const set of me.properties) {
+    const stackId = set.house?.id ?? set.hotel?.id;
+    if (!stackId) continue;
+    const buildingCost = (set.house ? 1 : 0) + (set.hotel ? 1 : 0);
+    if (buildingCost <= movesLeft) {
       add([{ op: "moveBuilding", cardId: stackId, to: { kind: "bank" } }], `bank the buildings on ${set.color}`, buildingCost);
       const seen = new Set<PropertyColor>();
       for (const target of me.properties) {

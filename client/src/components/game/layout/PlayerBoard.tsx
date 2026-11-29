@@ -33,6 +33,8 @@ interface PlayerBoardProps {
   ) => void;
   /** Move a house/hotel stack to another complete set or to the bank. */
   onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
+  /** Moves the turn can still spend on moving buildings; a stack that costs more cannot be picked up. */
+  buildingMovesLeft?: number;
   /** Fired when wildcard drag starts/ends (for parent to track draggingCard). */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
   /** When true, sets render at the compact (smaller) scale. */
@@ -51,6 +53,7 @@ export function PlayerBoard({
   onWildcardClick,
   onRearrangeProperty,
   onMoveBuilding,
+  buildingMovesLeft,
   onDragActiveChange,
   compact = false,
   wrap = false,
@@ -118,6 +121,7 @@ export function PlayerBoard({
         onWildcardClick={handleWildcardClick}
         onWildcardDrop={handleWildcardDrop}
         onBuildingDrop={handleBuildingDrop}
+        buildingMovesLeft={buildingMovesLeft}
         onDragActiveChange={handleDragActiveChange}
         touchDropEnabled={canDropProp || canDropBank}
         // Show the "+ NEW" drop slot only while a drag is in flight

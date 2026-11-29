@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import {
+  type ActionRef,
   type BuildingDestination,
   type ClientMessage,
   type GameState,
@@ -10,6 +11,7 @@ import {
   toClientState,
 } from "../models/types.ts";
 import { RoomManager } from "../rooms/room-manager.ts";
+import { StaleRequestError } from "../engine/game-engine.ts";
 import { BotPlayer } from "../engine/bot.ts";
 import { createBotDriver } from "../engine/bot-driver.ts";
 import { getRandomBotName } from "../utils/bot-names.ts";
@@ -223,10 +225,13 @@ export function createWebSocketHandlers(
     // A game can end without anyone sending a message — a turn timing out, or
     // seats being swept after a restart leaving too few players to carry on.
     checkGameEnd(roomCode, "resign");
+    // The same goes for a turn: a clock running out hands it on with no message.
+    checkTurnChanged(roomCode);
     checkBotTurn(roomCode);
   });
 
   roomManager.setOnRoomCleaned((roomCode, playerIds) => {
+    announcedTurn.delete(roomCode);
     for (const id of playerIds) {
       playerSockets.delete(id);
     }
@@ -295,15 +300,19 @@ export function createWebSocketHandlers(
           break;
 
         case "PAY_WITH_CARDS":
-          handlePayWithCards(ws, msg.payload.cardIds);
+          handlePayWithCards(ws, msg.payload.cardIds, msg.payload);
           break;
 
         case "JUST_SAY_NO":
-          handleJustSayNo(ws);
+          handleJustSayNo(ws, msg.payload);
           break;
 
         case "ACCEPT_ACTION":
-          handleAcceptAction(ws);
+          handleAcceptAction(ws, msg.payload);
+          break;
+
+        case "SYNC":
+          handleSync(ws);
           break;
 
         case "REARRANGE_PROPERTY":
@@ -409,11 +418,61 @@ export function createWebSocketHandlers(
           });
       }
     } catch (err: any) {
+      // A request that only arrived late (the second half of a double tap, a
+      // play that crossed an update) is nothing to alarm anybody with. Hand
+      // the sender the table as it is now, so whatever their screen shows is
+      // brought into line, and say nothing.
+      if (err instanceof StaleRequestError) {
+        sendStateTo(ws);
+        return;
+      }
       send(ws, {
         type: "ERROR",
         payload: { message: err.message ?? "Unknown error" },
       });
     }
+  }
+
+  /** The current table, for the one socket that asked (or whose request was late). */
+  function sendStateTo(ws: GameWebSocket): void {
+    const { roomCode, playerId } = ws.data;
+    if (!roomCode || !playerId) return;
+    const game = roomManager.getRoom(roomCode);
+    if (!game) return;
+    send(ws, {
+      type: "GAME_STATE_UPDATE",
+      payload: { state: toClientState(game, playerId) },
+    });
+  }
+
+  /**
+   * "Where are we?" The client asks on a timer, so a connection that has died
+   * quietly, or an update that never arrived, is noticed in seconds. Answered
+   * with the table as it is; a turn found waiting on something that can no
+   * longer happen is put right first, for everyone.
+   */
+  function handleSync(ws: GameWebSocket): void {
+    const { roomCode, playerId } = ws.data;
+    if (!roomCode || !playerId) return;
+    const game = roomManager.getRoom(roomCode);
+    if (!game) return;
+    if (roomManager.getEngine().healTurn(game)) {
+      afterChange(roomCode);
+      return;
+    }
+    sendStateTo(ws);
+  }
+
+  /**
+   * What follows any change to a room's game: tell the table, announce a win
+   * or a new turn, and let the bots take their move. Every handler that
+   * changes the game ends here, so none can change it without telling anyone.
+   */
+  function afterChange(roomCode: string, turnPlayerBefore?: string): void {
+    sendStateToAll(roomCode);
+    checkGameEnd(roomCode);
+    checkTurnChanged(roomCode, turnPlayerBefore);
+    checkBotTurn(roomCode);
   }
 
   function handleJoinRoom(
@@ -436,6 +495,11 @@ export function createWebSocketHandlers(
     ws.data.roomCode = roomCode;
     playerSockets.set(player.id, ws);
     cancelSeatHold(player.id);
+
+    // Somebody coming back to a table that was left waiting on something that
+    // can no longer happen (a turn stuck mid-action while they were away) finds
+    // it put right, not as they left it.
+    roomManager.getEngine().healTurn(game);
 
     // Cancel any pending auto-end timer (human reconnected)
     const pendingEnd = autoEndTimers.get(roomCode);
@@ -495,17 +559,19 @@ export function createWebSocketHandlers(
     const { roomCode } = ws.data;
     if (!roomCode) throw new Error("Not in a game");
 
+    // The game is already running (the button was pressed twice, or by two
+    // people): nothing to do but make sure this screen shows it.
+    if (roomManager.getRoom(roomCode)?.phase !== GamePhase.Waiting) {
+      sendStateTo(ws);
+      return;
+    }
+
     roomManager.startGame(roomCode);
     broadcastToRoom(roomCode, { type: "GAME_STARTED" });
     sendStateToAll(roomCode);
 
-    const game = roomManager.getRoom(roomCode)!;
     track("game_started");
-    const currentPlayer = game.players[game.currentPlayerIndex]!;
-    broadcastToRoom(roomCode, {
-      type: "TURN_STARTED",
-      payload: { playerId: currentPlayer.id },
-    });
+    announceTurn(roomCode);
 
     checkBotTurn(roomCode);
   }
@@ -517,10 +583,7 @@ export function createWebSocketHandlers(
     const game = roomManager.getRoom(roomCode)!;
     const turnPlayerBefore = game.turn?.playerId;
     roomManager.getEngine().playCardToBank(game, playerId, cardId);
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkTurnChanged(roomCode, turnPlayerBefore);
-    checkBotTurn(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handlePlayCardToProperty(
@@ -545,10 +608,7 @@ export function createWebSocketHandlers(
         groupWithUnassigned,
         createNewSet,
       );
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkTurnChanged(roomCode, turnPlayerBefore);
-    checkBotTurn(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handlePlayActionCard(ws: GameWebSocket, payload: any): void {
@@ -579,9 +639,7 @@ export function createWebSocketHandlers(
     const game = roomManager.getRoom(roomCode)!;
     const turnPlayerBefore = game.turn?.playerId;
     roomManager.getEngine().endTurn(game, playerId);
-    sendStateToAll(roomCode);
-    checkTurnChanged(roomCode, turnPlayerBefore);
-    checkBotTurn(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handleDiscardCards(ws: GameWebSocket, cardIds: string[]): void {
@@ -589,44 +647,51 @@ export function createWebSocketHandlers(
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
+    const turnPlayerBefore = game.turn?.playerId;
     roomManager.getEngine().discardCards(game, playerId, cardIds);
-    sendStateToAll(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
-  function handlePayWithCards(ws: GameWebSocket, cardIds: string[]): void {
+  function handlePayWithCards(
+    ws: GameWebSocket,
+    cardIds: string[],
+    ref?: ActionRef,
+  ): void {
     const { roomCode, playerId } = ws.data;
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
     const turnPlayerBefore = game.turn?.playerId;
-    roomManager.getEngine().respondPayWithCards(game, playerId, cardIds);
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkTurnChanged(roomCode, turnPlayerBefore);
-    checkBotTurn(roomCode);
+    const engine = roomManager.getEngine();
+    // A payment is for the debt the payer was looking at. If that one is
+    // settled and another is waiting, this must not be counted against it.
+    engine.checkActionRef(game, ref);
+    engine.respondPayWithCards(game, playerId, cardIds);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
-  function handleJustSayNo(ws: GameWebSocket): void {
-    const { roomCode, playerId } = ws.data;
-    if (!roomCode || !playerId) throw new Error("Not in a game");
-
-    const game = roomManager.getRoom(roomCode)!;
-    roomManager.getEngine().respondJustSayNo(game, playerId);
-    sendStateToAll(roomCode);
-    checkBotTurn(roomCode);
-  }
-
-  function handleAcceptAction(ws: GameWebSocket): void {
+  function handleJustSayNo(ws: GameWebSocket, ref?: ActionRef): void {
     const { roomCode, playerId } = ws.data;
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
     const turnPlayerBefore = game.turn?.playerId;
-    roomManager.getEngine().respondAcceptAction(game, playerId);
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkTurnChanged(roomCode, turnPlayerBefore);
-    checkBotTurn(roomCode);
+    const engine = roomManager.getEngine();
+    engine.checkActionRef(game, ref);
+    engine.respondJustSayNo(game, playerId);
+    afterChange(roomCode, turnPlayerBefore);
+  }
+
+  function handleAcceptAction(ws: GameWebSocket, ref?: ActionRef): void {
+    const { roomCode, playerId } = ws.data;
+    if (!roomCode || !playerId) throw new Error("Not in a game");
+
+    const game = roomManager.getRoom(roomCode)!;
+    const turnPlayerBefore = game.turn?.playerId;
+    const engine = roomManager.getEngine();
+    engine.checkActionRef(game, ref);
+    engine.respondAcceptAction(game, playerId);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handleRearrangeProperty(
@@ -639,12 +704,11 @@ export function createWebSocketHandlers(
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
+    const turnPlayerBefore = game.turn?.playerId;
     roomManager
       .getEngine()
       .rearrangeProperty(game, playerId, cardId, toColor, createNewSet);
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkBotTurn(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handleMoveBuilding(
@@ -656,10 +720,9 @@ export function createWebSocketHandlers(
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
+    const turnPlayerBefore = game.turn?.playerId;
     roomManager.getEngine().moveBuilding(game, playerId, cardId, to);
-    sendStateToAll(roomCode);
-    checkGameEnd(roomCode);
-    checkBotTurn(roomCode);
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   function handleAssignReceivedWildcard(
@@ -671,11 +734,12 @@ export function createWebSocketHandlers(
     if (!roomCode || !playerId) throw new Error("Not in a game");
 
     const game = roomManager.getRoom(roomCode)!;
+    const turnPlayerBefore = game.turn?.playerId;
     roomManager
       .getEngine()
       .assignReceivedWildcard(game, playerId, cardId, color);
-    sendStateToAll(roomCode);
-    checkBotTurn(roomCode);
+    // Placing the wildcard can finish the turn, or the game.
+    afterChange(roomCode, turnPlayerBefore);
   }
 
   const botDriver = createBotDriver({
@@ -685,6 +749,7 @@ export function createWebSocketHandlers(
     onChange: (code) => {
       sendStateToAll(code);
       checkGameEnd(code);
+      checkTurnChanged(code);
     },
   });
   const checkBotTurn = botDriver.check;
@@ -736,18 +801,36 @@ export function createWebSocketHandlers(
     sendStateToAll(roomCode);
   }
 
+  /** Whose turn each room was last told it is, so a turn is announced once however it came to change. */
+  const announcedTurn = new Map<string, string>();
+
+  /** Tell the room whose turn it is, whether or not they were told already. */
+  function announceTurn(roomCode: string): void {
+    const turn = roomManager.getRoom(roomCode)?.turn;
+    if (!turn) return;
+    announcedTurn.set(roomCode, turn.playerId);
+    broadcastToRoom(roomCode, {
+      type: "TURN_STARTED",
+      payload: { playerId: turn.playerId },
+    });
+  }
+
+  /**
+   * Announce the turn if it has changed hands since the room was last told.
+   * Turns are handed on by people's plays, by bots, by a clock running out and
+   * by somebody leaving; all of them come through here, so a player is told
+   * "your turn" however it came to be (a bot finishing its turn used to say
+   * nothing at all).
+   */
   function checkTurnChanged(
     roomCode: string,
     previousTurnPlayerId?: string,
   ): void {
     const game = roomManager.getRoom(roomCode);
     if (!game || !game.turn) return;
-    if (game.turn.playerId !== previousTurnPlayerId) {
-      broadcastToRoom(roomCode, {
-        type: "TURN_STARTED",
-        payload: { playerId: game.turn.playerId },
-      });
-    }
+    const told = announcedTurn.get(roomCode) ?? previousTurnPlayerId;
+    if (game.turn.playerId !== told) announceTurn(roomCode);
+    else announcedTurn.set(roomCode, game.turn.playerId);
   }
 
   function handleUpdateSettings(
@@ -830,18 +913,22 @@ export function createWebSocketHandlers(
     const game = roomManager.getRoom(roomCode);
     if (!game) throw new Error("Game not found");
 
+    // Only the end screen offers a rematch. Anyone else's tap on it is the
+    // second one (two people pressing it, one person pressing twice): the
+    // game they asked for is already running, and dealing again would throw
+    // the hands out from under everyone who has started playing it.
+    if (game.phase !== GamePhase.Finished) {
+      sendStateTo(ws);
+      return;
+    }
+
     roomManager.getEngine().rematchGame(game, presentPlayerIds(game));
     track("rematch");
 
     broadcastToRoom(roomCode, { type: "GAME_STARTED" });
     sendStateToAll(roomCode);
 
-    if (game.turn) {
-      broadcastToRoom(roomCode, {
-        type: "TURN_STARTED",
-        payload: { playerId: game.turn.playerId },
-      });
-    }
+    if (game.turn) announceTurn(roomCode);
 
     checkBotTurn(roomCode);
   }
@@ -852,6 +939,13 @@ export function createWebSocketHandlers(
 
     const game = roomManager.getRoom(roomCode);
     if (!game) throw new Error("Game not found");
+
+    // Same as a rematch: the way back to the lobby is on the end screen, and a
+    // late tap on it must not break up a game somebody has started since.
+    if (game.phase !== GamePhase.Finished) {
+      sendStateTo(ws);
+      return;
+    }
 
     roomManager.getEngine().returnToLobby(game, presentPlayerIds(game));
     broadcastToRoom(roomCode, { type: "RETURNED_TO_LOBBY" });
@@ -1107,6 +1201,11 @@ export function createWebSocketHandlers(
       for (const code of roomCodes) {
         checkBotTurn(code);
       }
+    },
+
+    /** Resolves once no bot is moving in `roomCode` (for tests, which have to wait for them). */
+    botsIdle(roomCode: string): Promise<void> {
+      return botDriver.idle(roomCode);
     },
 
     stopBroadcasting(): void {

@@ -1,4 +1,4 @@
-import { type GameState, GamePhase } from "../models/types.ts";
+import { type GameState, GamePhase, type PropertyColor } from "../models/types.ts";
 import type { GameEngine } from "./game-engine.ts";
 import type { BotStrategy } from "./bot/types.ts";
 
@@ -100,9 +100,17 @@ export function createBotDriver(deps: BotDriverDeps): {
         game.turn?.pendingWildcardAssignments &&
         game.turn.pendingWildcardAssignments.length > 0
       ) {
-        const assignment = game.turn.pendingWildcardAssignments[0]!;
-        const bot = game.players.find((p) => p.id === assignment.playerId);
-        if (bot?.isBot) {
+        // The first one a bot has to place, wherever it sits in the queue: a
+        // person's wildcard ahead of it does not hold the bot's up (the engine
+        // takes them in any order), and the person's own prompt appears
+        // regardless of which one is first.
+        const assignment = game.turn.pendingWildcardAssignments.find(
+          (a) => game.players.find((p) => p.id === a.playerId)?.isBot,
+        );
+        const bot = assignment
+          ? game.players.find((p) => p.id === assignment.playerId)
+          : undefined;
+        if (assignment && bot?.isBot) {
           const botSpeed = game.settings?.botSpeed ?? "normal";
           if (botSpeed !== "instant") {
             const baseDelay = Math.max(
@@ -118,26 +126,44 @@ export function createBotDriver(deps: BotDriverDeps): {
 
           if (game.phase !== GamePhase.Playing) return true;
 
-          const color = botPlayer.chooseWildcardColor(
-            game,
-            bot.id,
-            assignment,
-          );
-          if (color) {
+          // Its choice first; if that cannot be placed (or it has none), any
+          // colour the card may take. Looping on a choice that keeps being
+          // refused would leave the table waiting on this bot for good.
+          let color: PropertyColor | undefined;
+          try {
+            color = botPlayer.chooseWildcardColor(game, bot.id, assignment);
+          } catch (e) {
+            console.error(`[Bot] wildcard colour failed for ${bot.name}:`, e);
+          }
+          const tries = [
+            ...(color ? [color] : []),
+            ...assignment.availableColors.filter((c) => c !== color),
+          ];
+          let placed = false;
+          for (const candidate of tries) {
             try {
               engine.assignReceivedWildcard(
                 game,
                 bot.id,
                 assignment.cardId,
-                color,
+                candidate,
               );
-              deps.onChange(roomCode);
+              placed = true;
+              break;
             } catch (e) {
               console.error(
                 `[Bot] wildcard assignment failed for ${bot.name}:`,
                 e,
               );
             }
+          }
+          if (placed) {
+            deps.onChange(roomCode);
+          } else if (engine.healTurn(game)) {
+            // Nothing could place it, so the engine drops what can never be placed.
+            deps.onChange(roomCode);
+          } else {
+            return true;
           }
           continue;
         }
@@ -201,7 +227,7 @@ export function createBotDriver(deps: BotDriverDeps): {
           } catch (e) {
             console.error(`[Bot] respondToAction failed for ${bot.name}:`, e);
             try {
-              engine.respondAcceptAction(game, bot.id);
+              engine.settleFor(game, bot.id);
             } catch {}
           }
 
@@ -215,9 +241,9 @@ export function createBotDriver(deps: BotDriverDeps): {
             currentAction.targetPlayerIds.includes(bot.id) &&
             currentAction.justSayNoChain?.targetPlayerId !== bot.id
           ) {
-            console.warn(`[Bot] ${bot.name} failed to respond, force-accepting`);
+            console.warn(`[Bot] ${bot.name} failed to respond, settling for it`);
             try {
-              engine.respondAcceptAction(game, bot.id);
+              engine.settleFor(game, bot.id);
             } catch {}
           }
 

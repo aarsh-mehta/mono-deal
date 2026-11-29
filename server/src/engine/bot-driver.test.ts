@@ -115,14 +115,54 @@ function noBotOwesAction(game: GameState): boolean {
   const turn = game.turn;
   if (!turn) return true;
 
-  const wildcard = turn.pendingWildcardAssignments?.[0];
-  if (wildcard) return !isBot(game, wildcard.playerId);
+  // The driver places a bot's wildcard wherever it sits in the queue.
+  const queued = turn.pendingWildcardAssignments ?? [];
+  if (queued.length > 0) return !queued.some((a) => isBot(game, a.playerId));
 
   if (turn.pendingAction) {
     return !owingAction(game).some((id) => isBot(game, id));
   }
 
   return !isBot(game, turn.playerId);
+}
+
+/**
+ * Whether the person's own screen offers them something to do: the wildcard
+ * they are asked to place (wherever it sits in the queue), an action waiting
+ * on them (a payment, an accept, the answer to a Just Say No), or their turn
+ * to play. These are the client's rules (ActionPrompt, GameTable). A table
+ * where no bot owes anything and this is false is waiting on nobody.
+ */
+function humanCanAct(game: GameState, humanId: string): boolean {
+  const turn = game.turn;
+  if (game.phase !== GamePhase.Playing || !turn) return true;
+  if ((turn.pendingWildcardAssignments ?? []).some((a) => a.playerId === humanId)) {
+    return true;
+  }
+  const action = turn.pendingAction;
+  if (action) {
+    const chain = action.justSayNoChain;
+    if (chain) {
+      return (
+        chain.targetPlayerId !== humanId &&
+        (action.sourcePlayerId === humanId || chain.initiatorTargetId === humanId)
+      );
+    }
+    return (
+      action.targetPlayerIds.includes(humanId) &&
+      !action.respondedPlayerIds.includes(humanId)
+    );
+  }
+  return turn.playerId === humanId && turn.phase === TurnPhase.Play;
+}
+
+/** A table no bot owes anything on and the person cannot act on either: it would wait for good. */
+function waitingOnNobody(game: GameState, humanId: string): boolean {
+  return (
+    game.phase === GamePhase.Playing &&
+    noBotOwesAction(game) &&
+    !humanCanAct(game, humanId)
+  );
 }
 
 /** Lets the human seat take one step, the way a person would. */
@@ -135,14 +175,15 @@ function standInAct(
   const turn = game.turn;
   if (game.phase !== GamePhase.Playing || !turn) return;
 
-  const wildcard = turn.pendingWildcardAssignments?.[0];
-  if (wildcard) {
-    if (wildcard.playerId === humanId && wildcard.availableColors[0]) {
+  const queued = turn.pendingWildcardAssignments ?? [];
+  if (queued.length > 0) {
+    const mine = queued.find((a) => a.playerId === humanId);
+    if (mine?.availableColors[0]) {
       engine.assignReceivedWildcard(
         game,
         humanId,
-        wildcard.cardId,
-        wildcard.availableColors[0],
+        mine.cardId,
+        mine.availableColors[0],
       );
     }
     return;
@@ -344,6 +385,110 @@ describe("bot driver", () => {
     expect(yellow?.cards.map((c) => c.id)).toContain(wildcard.id);
   });
 
+  it("places a bot's wildcard even when a person's is first in the queue", async () => {
+    const { code, game, players, driver } = tableGame(["human", "bot"]);
+    const [human, botPlayer] = players as [typeof players[0], typeof players[0]];
+    const colors = [PropertyColor.Red, PropertyColor.Yellow];
+    const mine = { id: "wc_person", type: CardType.PropertyWildcard, value: 3, colors };
+    const theirs = { id: "wc_bot", type: CardType.PropertyWildcard, value: 3, colors };
+    for (const [p, c] of [[human!, mine], [botPlayer!, theirs]] as const) {
+      p.properties.push({
+        color: PropertyColor.Unassigned,
+        cards: [c],
+        house: null,
+        hotel: null,
+      });
+    }
+    game.turn!.pendingWildcardAssignments = [
+      { playerId: human!.id, cardId: mine.id, availableColors: colors },
+      { playerId: botPlayer!.id, cardId: theirs.id, availableColors: colors },
+    ];
+    game.turn!.pendingWildcardAssignment = game.turn!.pendingWildcardAssignments[0]!;
+    game.turn!.phase = TurnPhase.ActionPending;
+
+    await settle(driver, code);
+
+    // The bot did not wait for the person: only the person's is left to place.
+    expect(game.turn!.pendingWildcardAssignments!.map((a) => a.cardId)).toEqual([mine.id]);
+    expect(
+      botPlayer!.properties.some((s) => s.color !== PropertyColor.Unassigned && s.cards.some((c) => c.id === theirs.id)),
+    ).toBe(true);
+  });
+
+  it("still places a wildcard when the bot's own choice cannot be placed", async () => {
+    quiet("error");
+    const { code, game, players, bot, driver } = tableGame(["bot", "human"]);
+    const botPlayer = players[0]!;
+    const colors = [PropertyColor.Red, PropertyColor.Yellow];
+    const wildcard = { id: "wc_refused", type: CardType.PropertyWildcard, value: 3, colors };
+    botPlayer.properties.push({
+      color: PropertyColor.Unassigned,
+      cards: [wildcard],
+      house: null,
+      hotel: null,
+    });
+    game.turn!.pendingWildcardAssignments = [
+      { playerId: botPlayer.id, cardId: wildcard.id, availableColors: colors },
+    ];
+    game.turn!.pendingWildcardAssignment = game.turn!.pendingWildcardAssignments[0]!;
+    game.turn!.phase = TurnPhase.ActionPending;
+    // A colour the card does not have: the engine refuses it, every time.
+    bot.chooseWildcardColor = () => PropertyColor.Green;
+
+    await settle(driver, code);
+
+    expect(game.turn!.pendingWildcardAssignments).toEqual([]);
+    expect(game.turn!.phase).not.toBe(TurnPhase.ActionPending);
+  });
+
+  it("a bot target's Just Say No against a person's rent is settled when the person answers", async () => {
+    const { engine, code, game, players, driver } = tableGame(["human", "bot", "bot"]);
+    const [human, saysNo, pays] = players as [typeof players[0], typeof players[0], typeof players[0]];
+    human!.properties.push({
+      color: PropertyColor.Brown,
+      cards: [
+        { id: "br1", type: CardType.Property, value: 1, colors: [PropertyColor.Brown] },
+        { id: "br2", type: CardType.Property, value: 1, colors: [PropertyColor.Brown] },
+      ],
+      house: null,
+      hotel: null,
+    });
+    const rent = {
+      id: "rent_jsn",
+      type: CardType.RentDual,
+      value: 1,
+      colors: [PropertyColor.Brown, PropertyColor.LightBlue],
+    };
+    human!.hand.push(rent);
+    saysNo!.hand = [{ id: "jsn_bot", type: CardType.JustSayNo, value: 4 }];
+    saysNo!.bank = [{ id: "sn_cash", type: CardType.Money, value: 5 }];
+    pays!.bank = [{ id: "pay_cash", type: CardType.Money, value: 5 }];
+    engine.playActionCard(game, human!.id, {
+      action: "rentDual",
+      cardId: rent.id,
+      color: PropertyColor.Brown,
+    });
+    // The bot that has a Just Say No uses it (forced, so the test does not
+    // depend on how it values the card).
+    engine.respondJustSayNo(game, saysNo!.id);
+
+    await settle(driver, code);
+
+    // The chain waits on the person (the source); no bot owes anything and the
+    // other bot waits for the chain to settle before it pays.
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn!.pendingAction?.justSayNoChain?.targetPlayerId).toBe(saysNo!.id);
+
+    // The person accepts the no: that bot is let off, the other one pays, and
+    // the turn goes on.
+    engine.respondAcceptAction(game, human!.id);
+    await settle(driver, code);
+    expect(game.turn!.pendingAction).toBeNull();
+    expect(saysNo!.bank).toHaveLength(1);
+    expect(pays!.bank).toHaveLength(0);
+    expect(human!.bank.map((c) => c.id)).toEqual(["pay_cash"]);
+  });
+
   it("still finishes a bot's turn when playing it throws once", async () => {
     const errors = quiet("error");
     const { code, game, players, bot, driver } = tableGame(["bot", "human"]);
@@ -451,7 +596,7 @@ describe("bot driver", () => {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         await driver.check(code);
         await driver.idle(code);
-        if (!noBotOwesAction(game)) {
+        if (!noBotOwesAction(game) || waitingOnNobody(game, humanId)) {
           failures.push(
             `seed ${seed} round ${round} settings ${JSON.stringify(
               game.settings,
@@ -490,7 +635,7 @@ describe("bot driver", () => {
       for (let round = 0; round < maxRounds; round++) {
         await driver.check(code);
         await driver.idle(code);
-        if (!noBotOwesAction(game)) {
+        if (!noBotOwesAction(game) || waitingOnNobody(game, humanId)) {
           failures.push(`seed ${seed} round ${round} state ${describeState(game)}`);
           break;
         }

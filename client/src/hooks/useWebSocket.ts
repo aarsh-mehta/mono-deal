@@ -15,16 +15,31 @@ const WS_URL: string = import.meta.env.VITE_WS_URL ?? "";
 /** How long a socket gets to answer a re-join before it is written off. */
 const PROBE_TIMEOUT_MS = 4000;
 
+/**
+ * How often a socket sitting in a game is asked "where are we?". Nothing else
+ * tells a phone that its connection died while the page stayed in front: no
+ * `close` fires for a connection that simply stopped delivering, so a missed
+ * update (it is your turn, and the screen has not heard) would stay missed
+ * until the page was reloaded.
+ */
+const HEARTBEAT_MS = 10_000;
+
 export function useWebSocket(
   onMessage: MessageHandler,
   onOpen?: () => void,
+  /** True while the page is somewhere that should be hearing from the server (a room or a game). */
+  shouldBeListening?: () => boolean,
 ) {
   const wsRef = useRef<WebSocket | null>(null);
   const handlersRef = useRef<MessageHandler>(onMessage);
   const onOpenRef = useRef<(() => void) | undefined>(onOpen);
+  const listeningRef = useRef<(() => boolean) | undefined>(shouldBeListening);
   useEffect(() => {
     handlersRef.current = onMessage;
   }, [onMessage]);
+  useEffect(() => {
+    listeningRef.current = shouldBeListening;
+  }, [shouldBeListening]);
   useEffect(() => {
     onOpenRef.current = onOpen;
   }, [onOpen]);
@@ -70,10 +85,13 @@ export function useWebSocket(
     connectRef.current = connect;
   }, [connect]);
 
-  const send = useCallback((data: Record<string, unknown>) => {
+  /** True when the message went out; false when there was no open connection to send it on. */
+  const send = useCallback((data: Record<string, unknown>): boolean => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(data));
+      return true;
     }
+    return false;
   }, []);
 
   const disconnect = useCallback(() => {
@@ -134,11 +152,53 @@ export function useWebSocket(
       else stopProbe();
     };
 
+    // A page brought back from Safari's back-forward cache keeps its memory and
+    // its dead socket, and does not always report itself visible again.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) resync();
+    };
+
+    // The heartbeat: while somewhere that should be hearing from the server,
+    // ask it where things are. The answer is the current state, so a connection
+    // that went quiet is cut and replaced within seconds, and an update that
+    // never arrived is made up for.
+    let beat: ReturnType<typeof setTimeout> | undefined;
+    const heartbeat = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (!listeningRef.current?.()) return;
+      const ws = wsRef.current;
+      if (
+        !ws ||
+        ws.readyState === WebSocket.CLOSED ||
+        ws.readyState === WebSocket.CLOSING
+      ) {
+        connect();
+        return;
+      }
+      if (ws.readyState !== WebSocket.OPEN) return;
+      clearTimeout(beat);
+      const askedAt = performance.now();
+      ws.send(JSON.stringify({ type: "SYNC" }));
+      beat = setTimeout(() => {
+        beat = undefined;
+        if (lastMessageAtRef.current > askedAt || wsRef.current !== ws) return;
+        // Same as the foreground probe: cut it loose and reconnect now.
+        ws.onopen = ws.onmessage = ws.onclose = null;
+        ws.close();
+        wsRef.current = null;
+        connect();
+      }, PROBE_TIMEOUT_MS);
+    }, HEARTBEAT_MS);
+
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("online", resync);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", resync);
+      window.removeEventListener("pageshow", onPageShow);
+      clearInterval(heartbeat);
+      clearTimeout(beat);
       stopProbe();
     };
   }, [connect]);

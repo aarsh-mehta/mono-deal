@@ -1,4 +1,5 @@
 import {
+  type ActionRef,
   type Card,
   CardType,
   type GameState,
@@ -25,7 +26,54 @@ import { createDeck, shuffleDeck } from "./deck.ts";
 const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
 
+/**
+ * A request that was sound when its sender made it and only arrived late: the
+ * second half of a double tap, a play that crossed a state update on the way.
+ * Nothing is wrong, so the table answers with the current state instead of an
+ * error. Anything that was never valid still throws a plain Error.
+ */
+export class StaleRequestError extends Error {
+  readonly stale = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "StaleRequestError";
+  }
+}
+
+/** How long after their turn ended a player's late request still counts as late, not wrong. */
+const RECENT_TURN_MS = 4_000;
+/**
+ * Longest a player may sit on a question put to them (pay up, place this
+ * wildcard) in a room with a turn timer, as a floor: a short turn timer must
+ * not give someone less time to count out a payment than to play a card.
+ */
+const MIN_RESPONSE_MS = 30_000;
+
 export class GameEngine {
+  /**
+   * When each player's last turn ended, per game. Kept beside the game rather
+   * than in it: it is only ever read to tell a late request from a wrong one,
+   * so it has no business in a snapshot or on the wire.
+   */
+  private readonly turnEnds = new WeakMap<GameState, Map<string, number>>();
+
+  /** When each game was last redealt for a rematch (see missingFromHand). */
+  private readonly rematchedAt = new WeakMap<GameState, number>();
+
+  private noteTurnEnd(state: GameState): void {
+    const playerId = state.turn?.playerId;
+    if (!playerId) return;
+    let ends = this.turnEnds.get(state);
+    if (!ends) this.turnEnds.set(state, (ends = new Map()));
+    ends.set(playerId, Date.now());
+  }
+
+  /** True when `playerId` had the turn a moment ago, so a request from them is late rather than wrong. */
+  private endedTurnRecently(state: GameState, playerId: string): boolean {
+    const at = this.turnEnds.get(state)?.get(playerId);
+    return at !== undefined && Date.now() - at <= RECENT_TURN_MS;
+  }
+
   createGame(roomCode: string): GameState {
     return {
       id: roomCode,
@@ -183,6 +231,12 @@ export class GameEngine {
       action.justSayNoChain = undefined;
     }
 
+    // Somebody who has left owes nothing, and an unanswered seat that no
+    // longer exists would hold the action open for good.
+    action.targetPlayerIds = action.targetPlayerIds.filter(
+      (id) => id !== playerId,
+    );
+
     this.tryResolveAction(state);
   }
 
@@ -221,6 +275,16 @@ export class GameEngine {
     // "Waiting for responses..." never clears on its own if one of the
     // players being waited on has gone.
     const action = state.turn?.pendingAction;
+    // Their side of a Just Say No chain goes with them; what is left of it
+    // would be waiting on a reply nobody can send.
+    if (
+      action?.justSayNoChain &&
+      (action.sourcePlayerId === player.id ||
+        action.justSayNoChain.targetPlayerId === player.id ||
+        action.justSayNoChain.initiatorTargetId === player.id)
+    ) {
+      action.justSayNoChain = undefined;
+    }
     if (
       action &&
       action.targetPlayerIds.includes(player.id) &&
@@ -288,7 +352,7 @@ export class GameEngine {
       }
     }
 
-    this.respondAcceptAction(state, targetId);
+    this.respondAcceptAction(state, targetId, true);
   }
 
   startGame(state: GameState): void {
@@ -348,6 +412,7 @@ export class GameEngine {
     state.turn = null;
     state.winner = null;
     state.gameEndedBroadcasted = false;
+    this.rematchedAt.set(state, Date.now());
 
     // Players who left stay listed as disconnected so they can reclaim their
     // seat by name — but they must NOT be marked connected here, or the
@@ -427,6 +492,7 @@ export class GameEngine {
           ? Date.now() + state.settings.turnTimer * 1000
           : null,
       pausedTimeLeft: null,
+      responseExpiresAt: null,
     };
     state.lastActivityAt = Date.now();
   }
@@ -485,7 +551,7 @@ export class GameEngine {
     if (
       turn.expiresAt === null &&
       turn.pausedTimeLeft !== null &&
-      !turn.pendingAction
+      !this.isWaiting(turn)
     ) {
       turn.expiresAt = Date.now() + turn.pausedTimeLeft;
       turn.pausedTimeLeft = null;
@@ -493,6 +559,108 @@ export class GameEngine {
     }
 
     return false;
+  }
+
+  /**
+   * Put right a turn that is waiting on something that can no longer happen:
+   * an action nobody is left to answer, a wildcard for a seat or a card that
+   * is gone, a turn marked as waiting with nothing to wait for. Whatever put
+   * the game there, the table must not stay stuck, so this runs every tick
+   * and when someone comes back. Returns true when it changed anything.
+   */
+  healTurn(state: GameState): boolean {
+    if (state.phase !== GamePhase.Playing) return false;
+    const turn = state.turn;
+    if (!turn) return false;
+    let changed = false;
+
+    // A room saved before there was a list holds the one assignment alone.
+    if (
+      !turn.pendingWildcardAssignments?.length &&
+      turn.pendingWildcardAssignment
+    ) {
+      turn.pendingWildcardAssignments = [turn.pendingWildcardAssignment];
+      changed = true;
+    }
+
+    // Wildcards waiting on seats or cards that are gone can never be placed.
+    const listed = turn.pendingWildcardAssignments ?? [];
+    const live = listed.filter((a) => {
+      const owner = state.players.find((p) => p.id === a.playerId);
+      return !!owner && this.findPropertyOnTable(owner, a.cardId) !== null;
+    });
+    if (live.length !== listed.length) {
+      turn.pendingWildcardAssignments = live;
+      changed = true;
+    }
+    const first = live[0] ?? null;
+    if ((turn.pendingWildcardAssignment?.cardId ?? null) !== (first?.cardId ?? null)) {
+      turn.pendingWildcardAssignment = first;
+      changed = true;
+    }
+
+    const action = turn.pendingAction;
+    if (action) {
+      const at = (id: string) => state.players.some((p) => p.id === id);
+      if (!at(action.sourcePlayerId)) {
+        turn.pendingAction = null;
+        changed = true;
+      } else {
+        // A chain nobody is left to answer (the player who said no is also
+        // the one it waits on, or the other side has gone).
+        if (
+          action.justSayNoChain &&
+          !this.owingPlayerIds(action).some(at)
+        ) {
+          action.justSayNoChain = undefined;
+          changed = true;
+        }
+        // Targets who are no longer at the table owe nothing.
+        const present = action.targetPlayerIds.filter(at);
+        if (present.length !== action.targetPlayerIds.length) {
+          action.targetPlayerIds = present;
+          changed = true;
+        }
+        if (
+          !action.justSayNoChain &&
+          action.targetPlayerIds.every((id) =>
+            action.respondedPlayerIds.includes(id),
+          )
+        ) {
+          this.tryResolveAction(state);
+          changed = true;
+        }
+      }
+    }
+    if (state.turn !== turn) return true;
+
+    const waiting = this.isWaiting(turn);
+    if (!waiting && turn.phase === TurnPhase.ActionPending) {
+      turn.phase = TurnPhase.Play;
+      this.resumeTurnClock(state, turn);
+      changed = true;
+    } else if (waiting && turn.phase === TurnPhase.Play) {
+      turn.phase = TurnPhase.ActionPending;
+      this.waitOnOthers(state);
+      changed = true;
+    }
+    // A room saved before the answer had a deadline has none; give it one.
+    if (
+      turn.phase === TurnPhase.ActionPending &&
+      state.settings.turnTimer > 0 &&
+      turn.responseExpiresAt == null
+    ) {
+      this.waitOnOthers(state);
+      changed = true;
+    }
+    // Every play used and nothing left to wait for: the turn is over. It
+    // normally ends the moment the last play lands; this catches a turn that
+    // was left open by anything that did not.
+    if (turn.phase === TurnPhase.Play) {
+      this.tryAutoEndTurn(state);
+      if (state.turn !== turn) changed = true;
+    }
+    return changed;
   }
 
   handleTurnTimeout(state: GameState): boolean {
@@ -503,12 +671,16 @@ export class GameEngine {
     // Watchdog: if a bot's turn has been inactive for 30+ seconds,
     // force-advance regardless of turn timer settings. This prevents
     // bot turns from getting permanently stuck due to edge cases in
-    // action resolution or Just Say No chains.
+    // action resolution or Just Say No chains. A bot that is waiting for a
+    // person to answer is not stuck, though: the watchdog must not answer for
+    // someone who is still at the table and deciding (it used to, and a rent
+    // went unpaid because its payer took half a minute to count out the money).
     const BOT_WATCHDOG_MS = 30_000;
     const currentPlayer = state.players[state.currentPlayerIndex];
     if (
       currentPlayer?.isBot &&
-      now - state.lastActivityAt > BOT_WATCHDOG_MS
+      now - state.lastActivityAt > BOT_WATCHDOG_MS &&
+      !this.waitingOnConnectedHuman(state)
     ) {
       // Unsticking the turn can also *end* it: resolving the last pending
       // response auto-ends the turn, and advanceTurn/startTurn assign a
@@ -518,41 +690,9 @@ export class GameEngine {
       // stale reference.
       const stuckTurn = state.turn;
 
-      if (stuckTurn.pendingAction) {
-        for (const targetId of [...stuckTurn.pendingAction.targetPlayerIds]) {
-          const action = stuckTurn.pendingAction;
-          if (!action) break;
-          if (!action.respondedPlayerIds.includes(targetId)) {
-            try {
-              this.respondAcceptAction(state, targetId);
-            } catch {
-              action.respondedPlayerIds.push(targetId);
-            }
-          }
-        }
-        // The loop above may already have resolved the action.
-        if (stuckTurn.pendingAction) this.tryResolveAction(state);
-      }
+      this.settleWaiting(state, () => true);
 
       // The turn resolved itself and moved on — nothing left to force.
-      if (state.turn !== stuckTurn) return true;
-
-      if (
-        stuckTurn.pendingWildcardAssignments &&
-        stuckTurn.pendingWildcardAssignments.length > 0
-      ) {
-        for (const assignment of [...stuckTurn.pendingWildcardAssignments]) {
-          try {
-            this.assignReceivedWildcard(
-              state,
-              assignment.playerId,
-              assignment.cardId,
-              assignment.availableColors[0]!,
-            );
-          } catch {}
-        }
-      }
-
       if (state.turn !== stuckTurn) return true;
 
       // Force advance if still stuck
@@ -569,6 +709,24 @@ export class GameEngine {
     // Re-read: the watchdog above may have replaced or cleared state.turn.
     const turn = state.turn;
     if (!turn) return false;
+
+    // The turn waits on other players with its own clock stopped, so the
+    // answer has a deadline of its own. Without one, a player who put their
+    // phone down mid-rent holds the whole table for as long as their socket
+    // stays open.
+    if (
+      turn.phase === TurnPhase.ActionPending &&
+      turn.responseExpiresAt != null &&
+      now >= turn.responseExpiresAt
+    ) {
+      this.settleWaiting(state, () => true);
+      // Anything that would not settle gets another window rather than being
+      // retried every second.
+      if (state.turn === turn && this.isWaiting(turn)) {
+        turn.responseExpiresAt = now + this.responseWindowMs(state);
+      }
+      return true;
+    }
 
     if (!turn.expiresAt || now < turn.expiresAt) return false;
 
@@ -591,33 +749,137 @@ export class GameEngine {
 
       this.advanceTurn(state);
       changed = true;
-    } else if (turn.phase === TurnPhase.ActionPending) {
-      if (turn.pendingWildcardAssignment) {
-        // Auto-assign to first available color
-        this.assignReceivedWildcard(
-          state,
-          turn.pendingWildcardAssignment.playerId,
-          turn.pendingWildcardAssignment.cardId,
-          turn.pendingWildcardAssignment.availableColors[0]!,
-        );
-        changed = true;
-      } else if (turn.pendingAction) {
-        const action = turn.pendingAction;
-
-        // Auto-respond for anyone who hasn't. Each response can resolve the
-        // action and start a new turn, so stop as soon as this action is no
-        // longer the live one rather than responding into a dead action.
-        for (const targetId of [...action.targetPlayerIds]) {
-          if (state.turn?.pendingAction !== action) break;
-          if (!action.respondedPlayerIds.includes(targetId)) {
-            this.autoRespondFor(state, action, targetId);
-            changed = true;
-          }
-        }
-      }
     }
 
     return changed;
+  }
+
+  // -- Waiting on other players --
+
+  /** Who a pending action is waiting on right now: during a Just Say No chain, the side that did not just say no. */
+  private owingPlayerIds(action: PendingAction): string[] {
+    const chain = action.justSayNoChain;
+    if (chain) {
+      return [
+        ...new Set([action.sourcePlayerId, chain.initiatorTargetId]),
+      ].filter((id) => id !== chain.targetPlayerId);
+    }
+    return action.targetPlayerIds.filter(
+      (id) => !action.respondedPlayerIds.includes(id),
+    );
+  }
+
+  /** Whether the turn is held up by an answer (an action, a wildcard to place). */
+  private isWaiting(turn: TurnState): boolean {
+    return (
+      !!turn.pendingAction ||
+      (turn.pendingWildcardAssignments?.length ?? 0) > 0 ||
+      !!turn.pendingWildcardAssignment
+    );
+  }
+
+  /** True when what the table is waiting on is still up to someone at their screen. */
+  private waitingOnConnectedHuman(state: GameState): boolean {
+    const turn = state.turn;
+    if (!turn) return false;
+    const owing = [
+      ...(turn.pendingAction ? this.owingPlayerIds(turn.pendingAction) : []),
+      ...(turn.pendingWildcardAssignments ?? []).map((a) => a.playerId),
+    ];
+    return owing.some((id) => {
+      const p = state.players.find((x) => x.id === id);
+      return !!p && p.connected && !p.isBot;
+    });
+  }
+
+  private responseWindowMs(state: GameState): number {
+    return Math.max(state.settings.turnTimer * 1000, MIN_RESPONSE_MS);
+  }
+
+  /**
+   * The turn is about to wait on other players. Its own clock stops, and a
+   * deadline for their answer starts (in a room with a turn timer).
+   */
+  private waitOnOthers(state: GameState): void {
+    const turn = state.turn;
+    if (!turn || state.settings.turnTimer <= 0) return;
+    if (turn.expiresAt) {
+      turn.pausedTimeLeft = Math.max(0, turn.expiresAt - Date.now());
+      turn.expiresAt = null;
+    }
+    turn.responseExpiresAt = Date.now() + this.responseWindowMs(state);
+  }
+
+  /** The wait is over: the turn clock carries on from where it stopped. */
+  private resumeTurnClock(state: GameState, turn: TurnState): void {
+    turn.responseExpiresAt = null;
+    if (state.settings.turnTimer > 0 && turn.pausedTimeLeft !== null) {
+      turn.expiresAt = Date.now() + turn.pausedTimeLeft;
+      turn.pausedTimeLeft = null;
+    }
+  }
+
+  /**
+   * Answer for the seats the table is waiting on, so it can carry on: pay what
+   * can be paid, accept what cannot, place wildcards in the first colour that
+   * fits. canAnswerFor says which seats may be answered for (a bot that lost
+   * its thread; any seat once its time to answer ran out).
+   */
+  private settleWaiting(
+    state: GameState,
+    canAnswerFor: (player: Player | undefined) => boolean,
+  ): void {
+    const turn = state.turn;
+    if (!turn) return;
+
+    for (let guard = 0; guard < 32; guard++) {
+      if (state.turn !== turn || state.phase !== GamePhase.Playing) return;
+      const action = turn.pendingAction;
+      if (!action) break;
+      const id = this.owingPlayerIds(action).find((pid) =>
+        canAnswerFor(state.players.find((p) => p.id === pid)),
+      );
+      if (id === undefined) break;
+      try {
+        if (action.justSayNoChain) {
+          this.respondAcceptAction(state, id, true);
+        } else {
+          this.autoRespondFor(state, action, id);
+        }
+      } catch {
+        // It will not be answered; do not wait on it either.
+        if (action.justSayNoChain) {
+          action.justSayNoChain = undefined;
+        } else if (!action.respondedPlayerIds.includes(id)) {
+          action.respondedPlayerIds.push(id);
+        }
+        if (state.turn === turn) this.tryResolveAction(state);
+      }
+    }
+
+    for (let guard = 0; guard < 32; guard++) {
+      if (state.turn !== turn || state.phase !== GamePhase.Playing) return;
+      if (turn.pendingAction) return; // still waiting on someone we may not answer for
+      const assignment = turn.pendingWildcardAssignments?.find((a) =>
+        canAnswerFor(state.players.find((p) => p.id === a.playerId)),
+      );
+      if (!assignment) return;
+      try {
+        this.assignReceivedWildcard(
+          state,
+          assignment.playerId,
+          assignment.cardId,
+          assignment.availableColors[0]!,
+        );
+      } catch {
+        // Nothing to place any more; stop asking for it.
+        turn.pendingWildcardAssignments = (
+          turn.pendingWildcardAssignments ?? []
+        ).filter((a) => a !== assignment);
+        turn.pendingWildcardAssignment =
+          turn.pendingWildcardAssignments[0] ?? null;
+      }
+    }
   }
 
   endTurn(state: GameState, playerId: string): void {
@@ -638,18 +900,44 @@ export class GameEngine {
   }
 
   private advanceTurn(state: GameState): void {
+    this.noteTurnEnd(state);
     state.currentPlayerIndex =
       (state.currentPlayerIndex + 1) % state.players.length;
     this.startTurn(state);
   }
 
+  /**
+   * Discard down to the hand limit, and no further. The hand limit is the only
+   * reason to discard, so a request that goes past it (a second tap on a hand
+   * that is already down to the limit) is refused whole rather than quietly
+   * throwing good cards away. Checked before anything is touched.
+   */
   discardCards(state: GameState, playerId: string, cardIds: string[]): void {
     this.assertCurrentPlayer(state, playerId);
+    const turn = this.getTurn(state);
+    if (turn.phase === TurnPhase.ActionPending) {
+      throw new Error("Must resolve pending action first");
+    }
     const player = this.getPlayer(state, playerId);
 
-    for (const cardId of cardIds) {
+    const ids = [...new Set(cardIds)];
+    for (const cardId of ids) {
+      if (!player.hand.some((c) => c.id === cardId)) {
+        throw this.missingFromHand(state, player, cardId);
+      }
+    }
+    const maxHand = state.settings.maxHandSize;
+    const excess = maxHand === 999 ? 0 : player.hand.length - maxHand;
+    if (ids.length > 0 && excess <= 0) {
+      // Already down to the limit: the second tap of a discard that worked.
+      throw new StaleRequestError("Your hand is already within the limit");
+    }
+    if (ids.length > excess) {
+      throw new Error(`You only have to discard down to ${maxHand} cards`);
+    }
+
+    for (const cardId of ids) {
       const idx = player.hand.findIndex((c) => c.id === cardId);
-      if (idx === -1) throw new Error(`Card ${cardId} not in hand`);
       const [card] = player.hand.splice(idx, 1);
       state.discardPile.push(card!);
     }
@@ -664,7 +952,7 @@ export class GameEngine {
 
     const player = this.getPlayer(state, playerId);
     const card = player.hand.find((c) => c.id === cardId);
-    if (!card) throw new Error(`Card ${cardId} not in hand`);
+    if (!card) throw this.missingFromHand(state, player, cardId);
 
     if (card.type === CardType.Property) {
       throw new Error("Property cards cannot be placed in the bank");
@@ -693,7 +981,7 @@ export class GameEngine {
 
     const player = this.getPlayer(state, playerId);
     const card = player.hand.find((c) => c.id === cardId);
-    if (!card) throw new Error(`Card ${cardId} not in hand`);
+    if (!card) throw this.missingFromHand(state, player, cardId);
 
     if (
       card.type !== CardType.Property &&
@@ -746,18 +1034,13 @@ export class GameEngine {
   ): void {
     this.assertCurrentPlayer(state, playerId);
 
-    if (payload.action !== "doubleTheRent") {
-      this.assertCanPlay(state);
-    } else {
-      const turn = this.getTurn(state);
-      if (turn.cardsPlayed >= state.settings.movesPerTurn) {
-        throw new Error("Already played maximum cards this turn");
-      }
-    }
+    // Every card, Double the Rent included, is a play: it needs one left and
+    // nothing waiting on an answer.
+    this.assertCanPlay(state);
 
     const player = this.getPlayer(state, playerId);
     const card = player.hand.find((c) => c.id === payload.cardId);
-    if (!card) throw new Error(`Card ${payload.cardId} not in hand`);
+    if (!card) throw this.missingFromHand(state, player, payload.cardId);
 
     // Validate card type BEFORE removing from hand so the card isn't
     // lost if the type doesn't match or a downstream check fails.
@@ -792,6 +1075,31 @@ export class GameEngine {
     if (payload.action === "rentWild") {
       if (this.calculateRent(player, payload.color) === 0) {
         throw new Error("You have no properties of that color");
+      }
+    }
+
+    // Whoever an action is aimed at has to be somebody else at the table. A
+    // target that is yourself, or nobody, would leave a question that no
+    // screen shows to anybody, and the turn waiting on it for good.
+    if (
+      payload.action === "rentWild" ||
+      payload.action === "debtCollector" ||
+      payload.action === "slyDeal" ||
+      payload.action === "forceDeal" ||
+      payload.action === "dealBreaker"
+    ) {
+      this.assertValidTarget(state, player, payload.targetPlayerId);
+    }
+
+    if (payload.action === "slyDeal") {
+      const target = this.getPlayer(state, payload.targetPlayerId);
+      // Checked now, because by the time the target answers it is too late to
+      // refuse: a card that cannot be taken would make their answer fail for good.
+      if (!this.findPropertyOnTable(target, payload.targetCardId)) {
+        throw new Error("Target card not found on table");
+      }
+      if (this.isCardInCompleteSet(target, payload.targetCardId)) {
+        throw new Error("Cannot steal from a complete set");
       }
     }
 
@@ -1044,33 +1352,18 @@ export class GameEngine {
       .filter((p) => p.id !== player.id && p.connected)
       .map((p) => p.id);
 
-    state.discardPile.push(card);
-    this.incrementPlays(state);
-
     const turn = this.getTurn(state);
     const finalRent = rentAmount * turn.rentMultiplier;
+    // The multiplier is spent on this rent, whoever it ends up charging.
+    turn.rentMultiplier = 1;
 
-    const action: PendingAction = {
+    this.setPendingAction(state, card, {
       type: "rent",
       sourcePlayerId: player.id,
       targetPlayerIds: targetIds,
       respondedPlayerIds: [],
       amount: finalRent,
-    };
-    state.turn!.pendingAction = action;
-    state.turn!.phase = TurnPhase.ActionPending;
-    if (state.settings.turnTimer > 0 && state.turn!.expiresAt) {
-      state.turn!.pausedTimeLeft = Math.max(
-        0,
-        state.turn!.expiresAt - Date.now(),
-      );
-      state.turn!.expiresAt = null;
-    }
-
-    // Reset multiplier after using it
-    turn.rentMultiplier = 1;
-
-    this.settleAbsentTargets(state, action);
+    });
   }
 
   private executeRentWild(
@@ -1084,33 +1377,18 @@ export class GameEngine {
     if (rentAmount === 0)
       throw new Error("You have no properties of that color");
 
-    state.discardPile.push(card);
-    this.incrementPlays(state);
-
     const turn = this.getTurn(state);
     const finalRent = rentAmount * turn.rentMultiplier;
+    // The multiplier is spent on this rent, whoever it ends up charging.
+    turn.rentMultiplier = 1;
 
-    const action: PendingAction = {
+    this.setPendingAction(state, card, {
       type: "rent",
       sourcePlayerId: player.id,
       targetPlayerIds: [targetPlayerId],
       respondedPlayerIds: [],
       amount: finalRent,
-    };
-    state.turn!.pendingAction = action;
-    state.turn!.phase = TurnPhase.ActionPending;
-    if (state.settings.turnTimer > 0 && state.turn!.expiresAt) {
-      state.turn!.pausedTimeLeft = Math.max(
-        0,
-        state.turn!.expiresAt - Date.now(),
-      );
-      state.turn!.expiresAt = null;
-    }
-
-    // Reset multiplier after using it
-    turn.rentMultiplier = 1;
-
-    this.settleAbsentTargets(state, action);
+    });
   }
 
   private executeDoubleTheRent(
@@ -1176,10 +1454,58 @@ export class GameEngine {
 
   // -- Pending action responses --
 
+  /**
+   * Refuse a request that answers something other than what is waiting now.
+   * `ref` is what the sender's screen showed; a mismatch means the table moved
+   * on while the reply was in flight (see ActionRef), so the reply is late.
+   */
+  checkActionRef(state: GameState, ref?: ActionRef): void {
+    const action = state.turn?.pendingAction;
+    if (!action) throw new StaleRequestError("No pending action");
+    if (!ref) return;
+    if (
+      ref.actionId !== undefined &&
+      action.id !== undefined &&
+      ref.actionId !== action.id
+    ) {
+      throw new StaleRequestError("That action is already settled");
+    }
+    if (
+      ref.chainDepth !== undefined &&
+      (action.justSayNoChain?.depth ?? 0) !== ref.chainDepth
+    ) {
+      throw new StaleRequestError("That Just Say No is already answered");
+    }
+  }
+
   respondJustSayNo(state: GameState, playerId: string): void {
     const turn = this.getTurn(state);
     const action = turn.pendingAction;
-    if (!action) throw new Error("No pending action");
+    if (!action) throw new StaleRequestError("No pending action");
+
+    // Only somebody the action is waiting on may say no: a target who has not
+    // answered, or, in a chain, whoever the last no was aimed at. Anyone else
+    // saying it would leave a chain nobody can answer.
+    const chain = action.justSayNoChain;
+    if (chain) {
+      if (playerId === chain.targetPlayerId) {
+        // They said it a moment ago; this is the same tap again.
+        throw new StaleRequestError("You already said no");
+      }
+      if (
+        playerId !== action.sourcePlayerId &&
+        playerId !== chain.initiatorTargetId
+      ) {
+        throw new Error("You are not involved in this Just Say No chain");
+      }
+    } else {
+      if (!action.targetPlayerIds.includes(playerId)) {
+        throw new Error("You are not a target of this action");
+      }
+      if (action.respondedPlayerIds.includes(playerId)) {
+        throw new StaleRequestError("Already responded");
+      }
+    }
 
     const player = this.getPlayer(state, playerId);
     const jsnIndex = player.hand.findIndex(
@@ -1216,17 +1542,28 @@ export class GameEngine {
       action.justSayNoChain = undefined;
     }
 
+    // The question now sits with the other side; give them their time.
+    if (turn.responseExpiresAt != null) {
+      turn.responseExpiresAt = Date.now() + this.responseWindowMs(state);
+    }
     state.lastActivityAt = Date.now();
   }
 
-  respondAcceptAction(state: GameState, playerId: string): void {
+  respondAcceptAction(
+    state: GameState,
+    playerId: string,
+    /** The server settling a seat that cannot answer for itself: skips the checks a player is held to. */
+    lenient = false,
+  ): void {
     const turn = this.getTurn(state);
     const action = turn.pendingAction;
-    if (!action) throw new Error("No pending action");
+    if (!action) throw new StaleRequestError("No pending action");
 
     if (action.justSayNoChain) {
       if (playerId === action.justSayNoChain.targetPlayerId) {
-        throw new Error(
+        // Their own no is waiting on the other side; a prompt that still
+        // offered them an answer was out of date.
+        throw new StaleRequestError(
           "Waiting for the other player to respond to your Just Say No",
         );
       }
@@ -1278,8 +1615,48 @@ export class GameEngine {
       }
     }
 
+    if (!lenient) {
+      // Outside a chain only a target who has not answered can accept.
+      if (!action.targetPlayerIds.includes(playerId)) {
+        throw new Error("You are not a target of this action");
+      }
+      if (action.respondedPlayerIds.includes(playerId)) {
+        throw new StaleRequestError("Already responded");
+      }
+      // Accepting is how a deal goes through; a debt is settled by paying it.
+      // Letting "accept" close a payment would let whoever owes it walk away.
+      if (
+        this.isPayment(action) &&
+        this.totalTableValue(this.getPlayer(state, playerId)) > 0
+      ) {
+        throw new Error("You have to pay what you owe");
+      }
+    }
+
     this.resolveActionForPlayer(state, playerId);
     state.lastActivityAt = Date.now();
+  }
+
+  private isPayment(action: PendingAction): boolean {
+    return (
+      action.type === "rent" ||
+      action.type === "debtCollector" ||
+      action.type === "birthday"
+    );
+  }
+
+  /**
+   * Close off one target's answer whatever it takes, so the table is never
+   * left waiting on someone who cannot or will not give it: pay what can be
+   * paid, otherwise just take the hit. For the server's own use (a bot that
+   * failed to answer, a player who left); a player's accept is respondAcceptAction.
+   */
+  settleFor(state: GameState, playerId: string): void {
+    const action = state.turn?.pendingAction;
+    if (!action) return;
+    if (action.respondedPlayerIds.includes(playerId)) return;
+    if (!action.targetPlayerIds.includes(playerId)) return;
+    this.autoRespondFor(state, action, playerId);
   }
 
   respondPayWithCards(
@@ -1289,12 +1666,20 @@ export class GameEngine {
   ): void {
     const turn = this.getTurn(state);
     const action = turn.pendingAction;
-    if (!action || !action.amount) throw new Error("No pending payment");
+    // No debt waiting means it is already paid, or settled some other way:
+    // the second tap on "Pay", not a mistake.
+    if (!action || !action.amount) {
+      throw new StaleRequestError("No pending payment");
+    }
     if (!action.targetPlayerIds.includes(payerId)) {
       throw new Error("You are not a target of this action");
     }
     if (action.respondedPlayerIds.includes(payerId)) {
-      throw new Error("Already responded");
+      throw new StaleRequestError("Already responded");
+    }
+    if (action.justSayNoChain) {
+      // A no is being settled; the payment prompt was out of date.
+      throw new StaleRequestError("A Just Say No is being settled");
     }
 
     const payer = this.getPlayer(state, payerId);
@@ -1375,8 +1760,14 @@ export class GameEngine {
         const targetCardId = action.selectedCards?.targetCardId;
         if (!targetCardId) throw new Error("No target card selected");
 
-        if (this.isCardInCompleteSet(target, targetCardId)) {
-          throw new Error("Cannot steal from a complete set");
+        // The card was checked when the deal was played, so this only happens
+        // for a deal from before that check. Refusing here would leave the
+        // answer failing for good; the deal falls through instead.
+        if (
+          !this.findPropertyOnTable(target, targetCardId) ||
+          this.isCardInCompleteSet(target, targetCardId)
+        ) {
+          break;
         }
 
         const card = this.removePropertyFromPlayer(target, targetCardId);
@@ -1405,6 +1796,15 @@ export class GameEngine {
         const targetCardId = action.selectedCards?.targetCardId;
         if (!sourceCardId || !targetCardId)
           throw new Error("Missing card selections");
+
+        // Both cards were checked when the deal was played; if either is gone
+        // the deal falls through rather than failing the answer for good.
+        if (
+          !this.findPropertyOnTable(source, sourceCardId) ||
+          !this.findPropertyOnTable(target, targetCardId)
+        ) {
+          break;
+        }
 
         // Remove cards from both players
         const sourceCard = this.removePropertyFromPlayer(source, sourceCardId);
@@ -1449,7 +1849,8 @@ export class GameEngine {
         const setIdx = target.properties.findIndex(
           (s) => s.color === setColor && isSetComplete(s),
         );
-        if (setIdx === -1) throw new Error("Target set not found");
+        // Gone since it was played: the deal falls through (see Sly Deal).
+        if (setIdx === -1) break;
 
         const [set] = target.properties.splice(setIdx, 1);
         source.properties.push(set!);
@@ -1482,10 +1883,7 @@ export class GameEngine {
       // Only change phase if there's no pending wildcard assignment
       if (!turn.pendingWildcardAssignment) {
         turn.phase = TurnPhase.Play;
-        if (state.settings.turnTimer > 0 && turn.pausedTimeLeft !== null) {
-          turn.expiresAt = Date.now() + turn.pausedTimeLeft;
-          turn.pausedTimeLeft = null;
-        }
+        this.resumeTurnClock(state, turn);
         this.tryAutoEndTurn(state);
       }
     }
@@ -1517,10 +1915,7 @@ export class GameEngine {
     turn.pendingWildcardAssignment = turn.pendingWildcardAssignments[0]!;
 
     turn.phase = TurnPhase.ActionPending;
-    if (state.settings.turnTimer > 0 && turn.expiresAt) {
-      turn.pausedTimeLeft = Math.max(0, turn.expiresAt - Date.now());
-      turn.expiresAt = null;
-    }
+    this.waitOnOthers(state);
   }
 
   // -- Rearrange properties --
@@ -1568,6 +1963,24 @@ export class GameEngine {
       );
     }
 
+    // Flipping a wildcard that is already that colour changes nothing, and
+    // must not cost a move: it is the second copy of a drag that went through.
+    if (toColor === currentColor && !createNewSet) {
+      throw new StaleRequestError("Already that colour");
+    }
+
+    // A flip that costs a move needs one left. Checked before anything moves,
+    // so a refused flip leaves the table as it was; the turn can be sitting at
+    // its last play (a hand over the limit holds it open to discard).
+    const turn = this.getTurn(state);
+    const costsMove =
+      state.settings.wildcardFlipCountsAsMove &&
+      turn.phase === TurnPhase.Play &&
+      currentColor !== PropertyColor.Unassigned;
+    if (costsMove && turn.cardsPlayed >= state.settings.movesPerTurn) {
+      throw new Error("Already played maximum cards this turn");
+    }
+
     // Now safe to remove and re-add
     this.removePropertyFromPlayer(player, cardId);
     this.addPropertyToPlayer(player, card, toColor, false, createNewSet);
@@ -1583,12 +1996,7 @@ export class GameEngine {
 
     // If setting is enabled, count this as a move (only during Play phase, not during steal/swap)
     // EXCEPTION: Moving a wildcard from the Rainbow set does not cost a move
-    const turn = this.getTurn(state);
-    if (
-      state.settings.wildcardFlipCountsAsMove &&
-      turn.phase === TurnPhase.Play &&
-      currentColor !== PropertyColor.Unassigned
-    ) {
+    if (costsMove) {
       this.incrementPlays(state);
       this.tryAutoEndTurn(state);
     }
@@ -1601,7 +2009,11 @@ export class GameEngine {
    * into the bank. The stack is whatever sits on the source set, whichever of
    * its cards was dragged: house and hotel travel together, a lone house or a
    * lone hotel (legal when requireHouseBeforeHotel is off) travels alone.
-   * Free unless wildcardFlipCountsAsMove is on, as for wildcard flips.
+   *
+   * Every card moved costs one move, whatever wildcardFlipCountsAsMove says
+   * (that setting is for wildcard flips): a house and hotel together are two,
+   * a lone one is one. The move is refused, with nothing touched, when the
+   * turn does not have that many left.
    */
   moveBuilding(
     state: GameState,
@@ -1621,15 +2033,35 @@ export class GameEngine {
       throw new Error("Card is not a house or hotel on your table");
     }
     if (!to || typeof to !== "object") throw new Error("Invalid destination");
-    const countsAsMove = state.settings.wildcardFlipCountsAsMove;
-    if (countsAsMove) this.assertCanPlay(state);
 
     const player = this.getPlayer(state, playerId);
     const source = player.properties.find(
       (s) => s.house?.id === cardId || s.hotel?.id === cardId,
     );
-    if (!source) throw new Error("Card is not a house or hotel on your table");
+    if (!source) {
+      // Banked a moment ago by the same drag: the second copy of it.
+      const banked = player.bank.some(
+        (c) =>
+          c.id === cardId &&
+          (c.type === CardType.House || c.type === CardType.Hotel),
+      );
+      throw banked
+        ? new StaleRequestError("Already in the bank")
+        : new Error("Card is not a house or hotel on your table");
+    }
     const { house, hotel } = source;
+
+    // One move per card moved. Counted from the stack, so it is known before
+    // any other check can send the player down a different road.
+    const cost = (house ? 1 : 0) + (hotel ? 1 : 0);
+    const left = state.settings.movesPerTurn - turn.cardsPlayed;
+    if (left < cost) {
+      throw new Error(
+        left <= 0
+          ? "Already played maximum cards this turn"
+          : `Moving a house and a hotel together takes 2 moves and you have ${left} left`,
+      );
+    }
 
     // Validate BEFORE touching anything so a rejected move loses no card.
     // The message comes off the wire, so don't assume `to` is well formed.
@@ -1651,7 +2083,8 @@ export class GameEngine {
         (s) => s !== source && s.color === to.color,
       );
       if (candidates.length === 0 && to.color === source.color) {
-        throw new Error("Already on that set");
+        // The stack is already there: the second copy of a drag that went through.
+        throw new StaleRequestError("Already on that set");
       }
       // First set that can take the whole stack. If none can, report why the
       // first candidate could not.
@@ -1677,13 +2110,11 @@ export class GameEngine {
       if (hotel) player.bank.push(hotel);
     }
 
-    if (countsAsMove) this.incrementPlays(state);
+    for (let i = 0; i < cost; i++) this.incrementPlays(state);
     this.checkWin(state, player);
     // A bank that completes the win ends the game; don't hand the turn on from
     // a finished one.
-    if (countsAsMove && state.phase === GamePhase.Playing) {
-      this.tryAutoEndTurn(state);
-    }
+    if (state.phase === GamePhase.Playing) this.tryAutoEndTurn(state);
     state.lastActivityAt = Date.now();
   }
 
@@ -1716,12 +2147,21 @@ export class GameEngine {
   ): void {
     const turn = this.getTurn(state);
 
+    // The card was placed a moment ago by the same choice sent twice: late,
+    // not wrong. Anything else is a real mistake.
+    const placed = (): boolean => {
+      const owner = state.players.find((p) => p.id === playerId);
+      return !!owner && this.findPropertyOnTable(owner, cardId) !== null;
+    };
+
     // Verify there's a pending assignment for this player and card
     if (
       !turn.pendingWildcardAssignments ||
       turn.pendingWildcardAssignments.length === 0
     ) {
-      throw new Error("No pending wildcard assignment");
+      throw placed()
+        ? new StaleRequestError("Wildcard already placed")
+        : new Error("No pending wildcard assignment");
     }
 
     const assignmentIndex = turn.pendingWildcardAssignments.findIndex(
@@ -1729,7 +2169,9 @@ export class GameEngine {
     );
 
     if (assignmentIndex === -1) {
-      throw new Error("Not your wildcard to assign or wrong card");
+      throw placed()
+        ? new StaleRequestError("Wildcard already placed")
+        : new Error("Not your wildcard to assign or wrong card");
     }
 
     const assignment = turn.pendingWildcardAssignments[assignmentIndex]!;
@@ -1754,10 +2196,7 @@ export class GameEngine {
     // Resume normal turn flow if no more assignments and no pending actions
     if (turn.pendingWildcardAssignments.length === 0 && !turn.pendingAction) {
       turn.phase = TurnPhase.Play;
-      if (state.settings.turnTimer > 0 && turn.pausedTimeLeft !== null) {
-        turn.expiresAt = Date.now() + turn.pausedTimeLeft;
-        turn.pausedTimeLeft = null;
-      }
+      this.resumeTurnClock(state, turn);
       // If the wildcard assignment was the last thing blocking turn
       // completion (e.g. user played their 3rd action card which stole
       // a wildcard), auto-advance now. Without this the turn just sits
@@ -1821,8 +2260,43 @@ export class GameEngine {
   }
 
   private assertCurrentPlayer(state: GameState, playerId: string): void {
+    // Nothing is played once somebody has won; a tap that was on its way when
+    // the last card went down is late, not wrong.
     const turn = this.getTurn(state);
-    if (turn.playerId !== playerId) throw new Error("Not your turn");
+    if (state.phase === GamePhase.Finished) {
+      throw new StaleRequestError(
+        turn.playerId === playerId ? "The game is over" : "Not your turn",
+      );
+    }
+    if (turn.playerId !== playerId) {
+      if (this.endedTurnRecently(state, playerId)) {
+        throw new StaleRequestError("Not your turn");
+      }
+      throw new Error("Not your turn");
+    }
+  }
+
+  /**
+   * The error for a card the player says they hold and do not. When it is
+   * already on their table or in the discard pile the request is the second
+   * copy of one that went through (a double tap), which is late, not wrong.
+   */
+  private missingFromHand(
+    state: GameState,
+    player: Player,
+    cardId: string,
+  ): Error {
+    const done =
+      this.findCardOnTable(player, cardId) !== null ||
+      state.discardPile.some((c) => c.id === cardId);
+    // A rematch dealt a moment ago: a card from the last game that somebody's
+    // screen had not yet let go of is late, not wrong.
+    const dealtAt = this.rematchedAt.get(state);
+    const justDealt =
+      dealtAt !== undefined && Date.now() - dealtAt <= RECENT_TURN_MS;
+    return done || justDealt
+      ? new StaleRequestError(`Card ${cardId} was already played`)
+      : new Error(`Card ${cardId} not in hand`);
   }
 
   private assertCanPlay(state: GameState): void {
@@ -1832,6 +2306,20 @@ export class GameEngine {
     }
     if (turn.cardsPlayed >= state.settings.movesPerTurn) {
       throw new Error("Already played maximum cards this turn");
+    }
+  }
+
+  private assertValidTarget(
+    state: GameState,
+    player: Player,
+    targetPlayerId: unknown,
+  ): void {
+    if (typeof targetPlayerId !== "string") throw new Error("Pick a player");
+    if (targetPlayerId === player.id) {
+      throw new Error("You cannot target yourself");
+    }
+    if (!state.players.some((p) => p.id === targetPlayerId)) {
+      throw new Error("Player not found");
     }
   }
 
@@ -1877,15 +2365,10 @@ export class GameEngine {
   ): void {
     state.discardPile.push(card);
     this.incrementPlays(state);
+    action.id ??= crypto.randomUUID();
     state.turn!.pendingAction = action;
     state.turn!.phase = TurnPhase.ActionPending;
-    if (state.settings.turnTimer > 0 && state.turn!.expiresAt) {
-      state.turn!.pausedTimeLeft = Math.max(
-        0,
-        state.turn!.expiresAt - Date.now(),
-      );
-      state.turn!.expiresAt = null;
-    }
+    this.waitOnOthers(state);
     this.settleAbsentTargets(state, action);
   }
 
@@ -1894,6 +2377,12 @@ export class GameEngine {
    * empty seat would otherwise hang the turn waiting for a reply forever.
    */
   private settleAbsentTargets(state: GameState, action: PendingAction): void {
+    // A birthday at a table where nobody else is around has nobody to collect
+    // from. The turn would wait on answers that cannot come.
+    if (action.targetPlayerIds.length === 0) {
+      this.tryResolveAction(state);
+      return;
+    }
     for (const targetId of [...action.targetPlayerIds]) {
       if (state.turn?.pendingAction !== action) break;
       if (action.respondedPlayerIds.includes(targetId)) continue;

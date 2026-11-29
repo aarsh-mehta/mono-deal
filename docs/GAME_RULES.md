@@ -283,6 +283,13 @@ All action cards are played into the center discard pile to activate their effec
 - A **Sly Deal** or **Force Deal** **cannot** take a house or hotel from a complete set.
 - If a house or hotel is on the table but **not** attached to a complete set (because the set was broken up by payment), it can be taken by Sly Deal or Force Deal.
 
+### Moving Houses and Hotels (online house rule)
+
+- During your turn you can drag a house, or a house with its hotel, from one complete set to another complete set that can take it, or into your bank.
+- Every card moved costs **one move**: a house and hotel moved together cost **2 moves**, a lone house or a lone hotel costs **1**. This is always so, whatever the "wildcard flip counts as a move" setting says (that setting only decides whether flipping a wildcard costs a move).
+- A stack that needs 2 moves cannot be moved when you only have 1 left; the table refuses it and tells you why, and nothing is lost.
+- A hotel always travels with its house. Houses and hotels cannot go on Railroad or Utility sets, and a move that would be refused is not offered.
+
 ### Orphaned Houses/Hotels
 
 - If you pay with property cards from a complete set that has a house/hotel, the house/hotel remains on the table unattached.

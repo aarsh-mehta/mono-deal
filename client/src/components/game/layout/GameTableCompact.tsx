@@ -53,6 +53,8 @@ interface GameTableCompactProps {
     createNewSet?: boolean,
   ) => void;
   onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
+  /** Moves the turn can still spend on moving buildings (a stack costs a move per card). */
+  buildingMovesLeft?: number;
   onCardClick: (card: Card) => void;
   onPlayAction: (payload: Record<string, unknown>) => void;
   onEndTurn: () => void;
@@ -77,6 +79,7 @@ export function GameTableCompact({
   onWildcardClick,
   onRearrangeProperty,
   onMoveBuilding,
+  buildingMovesLeft,
   onCardClick,
   onPlayAction,
   onEndTurn,
@@ -112,7 +115,7 @@ export function GameTableCompact({
 
   const { play } = useSoundManager();
   const timeLeft = useTurnTimer(
-    gameState.turn?.expiresAt ?? null,
+    gameState.turn?.expiresAt ?? gameState.turn?.responseExpiresAt ?? null,
     gameState.turn?.pausedTimeLeft ?? null,
     gameState.serverNow,
     play,
@@ -371,6 +374,7 @@ export function GameTableCompact({
                 onWildcardClick={onWildcardClick}
                 onRearrangeProperty={onRearrangeProperty}
                 onMoveBuilding={onMoveBuilding}
+                buildingMovesLeft={buildingMovesLeft}
                 onDragActiveChange={boardHandlers!.onDragActiveChange}
               />
             </div>

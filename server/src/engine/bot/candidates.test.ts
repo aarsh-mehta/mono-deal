@@ -128,6 +128,36 @@ describe("generateCandidates", () => {
     expect(moves.length).toBe(2); // to the bank and to Green
   });
 
+  it("prices a building move at one move per card, whatever the flip setting", () => {
+    for (const flip of [false, true]) {
+      const t = makeTable({ settings: { wildcardFlipCountsAsMove: flip } });
+      giveSet(t.me, C.Red);
+      t.me.properties[0]!.house = card.action(CardType.House);
+      t.me.properties[0]!.hotel = card.action(CardType.Hotel);
+      giveSet(t.me, C.Green);
+      giveSet(t.me, C.DarkBlue);
+      t.me.properties[2]!.house = card.action(CardType.House);
+      const moves = candidatesOf(t).filter((c) => ops(c)[0] === "moveBuilding");
+      const cost = (from: string) =>
+        moves.filter((c) => c.label.includes(`${from}`)).map((c) => `${c.moves}${c.free ? "free" : ""}`);
+      // The Red house+hotel costs 2; the lone Dark Blue house costs 1; neither is free.
+      expect(new Set(cost(C.Red))).toEqual(new Set(["2"]));
+      expect(new Set(cost(C.DarkBlue))).toEqual(new Set(["1"]));
+      expect(moves.some((c) => c.free)).toBe(false);
+    }
+  });
+
+  it("does not offer a building move the turn has too few moves left for", () => {
+    const t = makeTable();
+    giveSet(t.me, C.Red);
+    t.me.properties[0]!.house = card.action(CardType.House);
+    t.me.properties[0]!.hotel = card.action(CardType.Hotel);
+    giveSet(t.me, C.Green);
+    t.state.turn!.cardsPlayed = t.state.settings.movesPerTurn - 1; // one move left
+    const moves = candidatesOf(t).filter((c) => ops(c)[0] === "moveBuilding");
+    expect(moves).toEqual([]);
+  });
+
   it("offers nothing once the turn is not the bot's or the game is over", () => {
     const t = makeTable();
     t.me.hand = [card.money(1)];
