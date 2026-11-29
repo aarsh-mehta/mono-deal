@@ -10,6 +10,7 @@ import {
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useGameStore } from "./hooks/useGameStore";
 import { getTheme } from "./theme/colors";
+import { hostOf } from "./utils/host";
 import { useSoundManager } from "./hooks/useSoundManager";
 import { useHaptics } from "./hooks/useHaptics";
 import { useBackgroundMusic } from "./hooks/useBackgroundMusic";
@@ -663,7 +664,7 @@ function AppMain() {
                 onStartGame={handleStartGame}
                 onUpdateSettings={(settings) => {
                   send({ type: "UPDATE_SETTINGS", payload: { settings } });
-                  if (gameState.players[0]?.id === playerId) {
+                  if (hostOf(gameState.players)?.id === playerId) {
                     useGameStore.getState().setPreferredSettings(settings);
                   }
                 }}

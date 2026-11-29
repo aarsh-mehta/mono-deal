@@ -15,6 +15,7 @@ import { RoomQrCode } from "./RoomQrCode";
 import { CopyRoomLinkButton } from "./CopyRoomLinkButton";
 import { useModalParam } from "../../hooks/useModalParam";
 import { type GameSettings } from "../../types/game";
+import { hostOf } from "../../utils/host";
 import { useI18n } from "../../i18n";
 import { useGameStore } from "../../hooks/useGameStore";
 import { getTheme } from "../../theme/colors";
@@ -77,7 +78,8 @@ export function WaitingRoom({
 
   const me = gameState.players.find((p) => p.id === playerId);
   const [nameDraft, setNameDraft] = useState(me?.name ?? "");
-  const isHost = gameState.players[0]?.id === playerId;
+  const hostId = hostOf(gameState.players)?.id;
+  const isHost = hostId === playerId;
   const canStart = gameState.players.length >= 2;
 
   return (
@@ -291,7 +293,7 @@ export function WaitingRoom({
               {gameState.players.map((player, i) => {
                 const color = AVATAR_PALETTE[i % AVATAR_PALETTE.length];
                 const isMe = player.id === playerId;
-                const isHostRow = i === 0 && !player.isBot;
+                const isHostRow = player.id === hostId;
                 const tag = player.isBot
                   ? t.waiting.cpu
                   : isHostRow

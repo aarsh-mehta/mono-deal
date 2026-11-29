@@ -336,6 +336,49 @@ function abandonedLobby(manager: RoomManager, ageMs: number): GameState {
   return game;
 }
 
+describe("finished rooms", () => {
+  /** A finished room whose last activity was `ageMs` ago. */
+  function finishedRoom(manager: RoomManager, ageMs: number, stayed: boolean) {
+    const game = manager.createRoom();
+    const { player } = manager.joinRoom(game.id, "Ada");
+    manager.joinRoom(game.id, "Bo");
+    game.phase = GamePhase.Finished;
+    player.connected = stayed;
+    for (const other of game.players) if (other !== player) other.connected = false;
+    game.lastActivityAt = Date.now() - ageMs;
+    return game;
+  }
+
+  it("sweeps a finished room nobody is looking at after five minutes", () => {
+    const manager = boot();
+    const game = finishedRoom(manager, 6 * 60 * 1000, false);
+
+    sweep(manager);
+
+    expect(manager.getRoom(game.id)).toBeNull();
+  });
+
+  it("keeps a finished room while someone is still on the end screen", () => {
+    const manager = boot();
+    const game = finishedRoom(manager, 6 * 60 * 1000, true);
+
+    sweep(manager);
+
+    // Rematch and Game Options live on that screen; they must not turn into
+    // "Game not found" because the scores were read slowly.
+    expect(manager.getRoom(game.id)).not.toBeNull();
+  });
+
+  it("still sweeps an occupied finished room that has sat for over an hour", () => {
+    const manager = boot();
+    const game = finishedRoom(manager, 61 * 60 * 1000, true);
+
+    sweep(manager);
+
+    expect(manager.getRoom(game.id)).toBeNull();
+  });
+});
+
 describe("abandoned lobbies", () => {
   it("sweeps a lobby once everyone has left", () => {
     const manager = boot();

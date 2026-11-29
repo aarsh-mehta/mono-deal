@@ -309,7 +309,23 @@ export class GameEngine {
     state.lastActivityAt = Date.now();
   }
 
-  rematchGame(state: GameState): void {
+  /**
+   * `presentIds` are the players whose screen is still open. A player who
+   * resigned is marked not-connected but keeps watching the end screen, and
+   * is as present as anyone: they get their seat back for what comes next.
+   * Only a finished game's end screen does this; a seat left in any other
+   * phase stays as it is.
+   */
+  private reseatPresent(state: GameState, presentIds?: ReadonlySet<string>) {
+    if (!presentIds || state.phase !== GamePhase.Finished) return;
+    for (const player of state.players) {
+      if (!player.isBot && presentIds.has(player.id)) player.connected = true;
+    }
+  }
+
+  rematchGame(state: GameState, presentIds?: ReadonlySet<string>): void {
+    this.reseatPresent(state, presentIds);
+
     // Remember the winner to make them go first
     const previousWinner = state.winner;
 
@@ -349,7 +365,9 @@ export class GameEngine {
     state.lastActivityAt = Date.now();
   }
 
-  returnToLobby(state: GameState): void {
+  returnToLobby(state: GameState, presentIds?: ReadonlySet<string>): void {
+    this.reseatPresent(state, presentIds);
+
     state.phase = GamePhase.Waiting;
     state.deck = [];
     state.discardPile = [];

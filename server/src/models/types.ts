@@ -185,6 +185,17 @@ export type BuildingDestination =
   | { kind: "set"; color: PropertyColor }
   | { kind: "bank" };
 
+/**
+ * The host of a room: the first human, not whoever sits first. A person who
+ * comes back after being dropped is seated after the bots, so position alone
+ * would make a bot the host and leave every human without the host controls.
+ */
+export function hostOf<T extends { isBot?: boolean }>(
+  players: readonly T[],
+): T | undefined {
+  return players.find((p) => !p.isBot) ?? players[0];
+}
+
 export function isSetComplete(set: PropertySet): boolean {
   return set.cards.length >= SET_SIZE[set.color];
 }

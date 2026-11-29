@@ -5,6 +5,7 @@ import {
   type Player,
   type PublicRoomSummary,
   GamePhase,
+  hostOf,
 } from "../models/types.ts";
 import { GameEngine, MAX_PLAYERS } from "../engine/game-engine.ts";
 import {
@@ -16,6 +17,10 @@ import {
 const ROOM_CODE_LENGTH = 6;
 const ROOM_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes of inactivity
 const FINISHED_ROOM_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes after game ends
+// While someone is still looking at the end screen the room is theirs to
+// rematch or reopen the options from: five minutes of reading the scores
+// should not turn their buttons into "Game not found".
+const FINISHED_ROOM_OCCUPIED_TIMEOUT_MS = 60 * 60 * 1000;
 // Waiting rooms nobody is connected to are reaped fast so the public
 // browser doesn't fill up with lobbies whose host closed the tab.
 const ABANDONED_LOBBY_TIMEOUT_MS = 2 * 60 * 1000;
@@ -385,7 +390,7 @@ export class RoomManager {
       if (!game.players.some((p) => p.connected && !p.isBot)) continue;
 
       const botCount = game.players.filter((p) => p.isBot).length;
-      const host = game.players.find((p) => !p.isBot) ?? game.players[0];
+      const host = hostOf(game.players);
       summaries.push({
         roomCode: game.id,
         hostName: host?.name ?? "Unknown",
@@ -441,9 +446,12 @@ export class RoomManager {
       const isAbandonedLobby =
         game.phase === GamePhase.Waiting &&
         !game.players.some((p) => p.connected && !p.isBot);
+      const finishedTimeout = game.players.some((p) => p.connected && !p.isBot)
+        ? FINISHED_ROOM_OCCUPIED_TIMEOUT_MS
+        : FINISHED_ROOM_TIMEOUT_MS;
       const timeout =
         game.phase === GamePhase.Finished
-          ? FINISHED_ROOM_TIMEOUT_MS
+          ? finishedTimeout
           : isAbandonedLobby
             ? ABANDONED_LOBBY_TIMEOUT_MS
             : ROOM_TIMEOUT_MS;

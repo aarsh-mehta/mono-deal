@@ -2,8 +2,10 @@ import type { ServerWebSocket } from "bun";
 import {
   type BuildingDestination,
   type ClientMessage,
+  type GameState,
   type ServerMessage,
   GamePhase,
+  hostOf,
   sanitizeSettings,
   toClientState,
 } from "../models/types.ts";
@@ -721,7 +723,7 @@ export function createWebSocketHandlers(
       throw new Error("Cannot remove player after game started");
 
     // Only host can remove players
-    if (game.players[0]?.id !== playerId) {
+    if (hostOf(game.players)?.id !== playerId) {
       throw new Error("Only the host can remove players");
     }
 
@@ -770,7 +772,7 @@ export function createWebSocketHandlers(
 
     const game = roomManager.getRoom(roomCode);
     if (!game) throw new Error("Game not found");
-    if (game.players[0]?.id !== playerId) {
+    if (hostOf(game.players)?.id !== playerId) {
       throw new Error("Only the host can change game visibility");
     }
 
@@ -810,6 +812,17 @@ export function createWebSocketHandlers(
     broadcastPublicRoomsIfChanged();
   }
 
+  /**
+   * Players with an open connection to this room. A player who resigned is
+   * marked not-connected in the game but still has their screen open, so
+   * "connected" in the game state is not the same as "here".
+   */
+  function presentPlayerIds(game: GameState): Set<string> {
+    return new Set(
+      game.players.filter((p) => playerSockets.has(p.id)).map((p) => p.id),
+    );
+  }
+
   function handleRematch(ws: GameWebSocket): void {
     const { roomCode } = ws.data;
     if (!roomCode) throw new Error("Not in a game");
@@ -817,7 +830,7 @@ export function createWebSocketHandlers(
     const game = roomManager.getRoom(roomCode);
     if (!game) throw new Error("Game not found");
 
-    roomManager.getEngine().rematchGame(game);
+    roomManager.getEngine().rematchGame(game, presentPlayerIds(game));
     track("rematch");
 
     broadcastToRoom(roomCode, { type: "GAME_STARTED" });
@@ -840,7 +853,7 @@ export function createWebSocketHandlers(
     const game = roomManager.getRoom(roomCode);
     if (!game) throw new Error("Game not found");
 
-    roomManager.getEngine().returnToLobby(game);
+    roomManager.getEngine().returnToLobby(game, presentPlayerIds(game));
     broadcastToRoom(roomCode, { type: "RETURNED_TO_LOBBY" });
     sendStateToAll(roomCode);
   }

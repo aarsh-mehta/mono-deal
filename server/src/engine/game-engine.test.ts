@@ -4178,6 +4178,58 @@ describe("GameEngine", () => {
         expect(p.connected).toBe(true);
       }
     });
+
+    describe("a player who resigned but is still at the table", () => {
+      function resignedGame() {
+        const { state, engine, players } = startTestGame(2);
+        const [resigner, other] = [players[0]!, players[1]!];
+        engine.resignPlayer(state, resigner.id);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(resigner.connected).toBe(false);
+        return { state, engine, resigner, other };
+      }
+
+      it("stays in the lobby when their screen is still open", () => {
+        const { state, engine, resigner, other } = resignedGame();
+
+        engine.returnToLobby(state, new Set([resigner.id, other.id]));
+
+        expect(state.phase).toBe(GamePhase.Waiting);
+        expect(state.players.map((p) => p.id)).toEqual([resigner.id, other.id]);
+        expect(state.players.every((p) => p.connected)).toBe(true);
+      });
+
+      it("is dropped when they are not present", () => {
+        const { state, engine, resigner, other } = resignedGame();
+
+        engine.returnToLobby(state, new Set([other.id]));
+
+        expect(state.players.map((p) => p.id)).toEqual([other.id]);
+        expect(resigner.connected).toBe(false);
+      });
+
+      it("is dealt back in by a rematch", () => {
+        const { state, engine, resigner, other } = resignedGame();
+
+        engine.rematchGame(state, new Set([resigner.id, other.id]));
+
+        expect(state.phase).toBe(GamePhase.Playing);
+        expect(resigner.connected).toBe(true);
+        expect(resigner.hand.length).toBeGreaterThanOrEqual(5);
+        expect(state.turn).not.toBeNull();
+      });
+
+      it("is not touched by a presence list outside a finished game", () => {
+        const { state, engine, players } = startTestGame(3);
+        const gone = players[2]!;
+        gone.connected = false;
+
+        engine.returnToLobby(state, new Set(players.map((p) => p.id)));
+
+        // Only a finished game's end screen reseats people.
+        expect(state.players.map((p) => p.id)).not.toContain(gone.id);
+      });
+    });
   });
 
   // -------------------------------------------------------------------------

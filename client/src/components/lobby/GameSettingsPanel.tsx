@@ -2,7 +2,7 @@
 // selector. Dark inset card with cream/accent text, Bricolage display
 // heading, JetBrains-Mono labels, accent-colored active states.
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, ChevronUp, Settings, Globe } from "lucide-react";
 import {
@@ -66,6 +66,7 @@ export function GameSettingsPanel({
 }: GameSettingsPanelProps) {
   const { t } = useI18n();
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [customRuleSets, setCustomRuleSets] = useState<SettingsRuleSet[]>(
     getCustomRuleSets,
   );
@@ -120,6 +121,7 @@ export function GameSettingsPanel({
 
   return (
     <div
+      ref={panelRef}
       style={{
         borderRadius: 12,
         background: "rgba(0,0,0,0.18)",
@@ -129,7 +131,20 @@ export function GameSettingsPanel({
     >
       <button
         type="button"
-        onClick={() => setIsExpanded(!isExpanded)}
+        onClick={() => {
+          const opening = !isExpanded;
+          setIsExpanded(opening);
+          // On a phone the panel opens below the fold: bring it up so the
+          // controls are on screen rather than leaving the tap looking dead.
+          if (opening) {
+            requestAnimationFrame(() =>
+              panelRef.current?.scrollIntoView({
+                block: "start",
+                behavior: "smooth",
+              }),
+            );
+          }
+        }}
         style={{
           width: "100%",
           padding: "12px 16px",
