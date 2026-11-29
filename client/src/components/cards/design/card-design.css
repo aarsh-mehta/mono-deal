@@ -138,13 +138,11 @@
    widest that still fits the longest names), and the value badge stays
    legible. What cannot be read at that size is dropped instead. Banner and
    badge boxes keep their position and size, so stacked cards still reveal
-   the banner (design y 30-92) the same way.
-
-   The rent table is NOT dropped: the rents are what a player reads a card
-   for. It is redrawn as a short ladder with digits of 38-56 design px (9.3
-   to 13.7 px on screen at 54 px wide), see "mini rent ladders" at the end. */
+   the banner (design y 30-92) the same way. */
 .mdc[data-mini] .cap,
 .mdc[data-mini].act .desc em,
+.mdc[data-mini] .rentbox,
+.mdc[data-mini].wild .table,
 .mdc[data-mini].wild .banner .t3{display:none}
 
 .mdc[data-mini] .badge{font-size:20px}
@@ -160,42 +158,3 @@
 .mdc[data-mini].wild .banner .t2{font-size:26px}
 .mdc[data-mini].multi .ttl{font-size:14px}
 .mdc[data-mini].act .desc{font-size:13px}
-
-/* ---------- mini rent ladders ----------
-   One row per owned-count: the count, then the rent as `Mm`. Sizes are design
-   px (x0.245 at the 54 px phone table width, x0.345 at 76, x0.44 at 96). The
-   money keeps its markup but the struck-through M and the trailing M are
-   drawn smaller, so the digit gets the width. */
-.mdc[data-mini] .rentbox .mm s,
-.mdc[data-mini].wild .mrent .mm s{font-size:.68em}
-.mdc[data-mini] .rentbox .mm small,
-.mdc[data-mini].wild .mrent .mm small{font-size:.42em}
-
-/* property: the printed "RENT" header, leader dots and SET tag are too small
-   to read, so a row is just the count and the rent. The rows share the body
-   below the banner (design y 102-346); the full-set row is the biggest and
-   darkest. */
-.mdc[data-mini] .rentbox{top:102px;bottom:24px;left:16px;right:16px;display:flex;flex-direction:column;justify-content:center;gap:8px;--fs:48px}
-.mdc[data-mini] .rentbox[data-rows="2"]{--fs:50px}
-.mdc[data-mini] .rentbox.rail-rows{--fs:42px;gap:6px}
-.mdc[data-mini] .rentbox .hd,
-.mdc[data-mini] .rentbox .row .lead,
-.mdc[data-mini] .rentbox .row .full{display:none}
-.mdc[data-mini] .rentbox .row{flex:1 1 0;min-height:0;max-height:88px;height:auto;justify-content:space-between;gap:8px;padding:0 12px 0 8px;font-size:var(--fs);line-height:1;background:#e9eef6;border-radius:9px;overflow:hidden;color:#1b1b2b}
-.mdc[data-mini] .rentbox .row:last-child{font-size:calc(var(--fs) * 1.12);background:#1b1b2b;color:#fff}
-/* the fan, bigger: the front card's number is what is read */
-.mdc[data-mini] .rentbox .fan{width:52px;height:50px}
-.mdc[data-mini] .rentbox.rail-rows .fan{height:46px}
-.mdc[data-mini] .rentbox .fan i{right:4px;bottom:0;width:36px;height:100%;border-width:2px;border-radius:6px;font-size:30px;line-height:1;color:#1b1b2b}
-.mdc[data-mini] .rentbox .fan i::before{height:11px}
-.mdc[data-mini] .rentbox .fan i b{margin-top:9px}
-
-/* two-colour wildcard: the count in the middle, each colour's rent beside
-   it on its own side (top colour left) between the two banners (y 90-280).
-   The outer edge of a rent cell carries the colour's band colour. */
-.mdc[data-mini].wild .mrent{position:absolute;top:96px;bottom:96px;left:14px;right:14px;display:flex;flex-direction:column;justify-content:center;gap:6px}
-.mdc[data-mini].wild .mrow{display:grid;grid-template-columns:1fr 30px 1fr;column-gap:3px;height:40px;align-items:stretch;font-size:38px;line-height:1}
-.mdc[data-mini].wild .mc{display:flex;align-items:center;min-width:0;background:#e9eef6;border-radius:6px;color:#1b1b2b;border:0 solid var(--c)}
-.mdc[data-mini].wild .mc.l{justify-content:flex-end;border-left-width:5px;padding-right:2px}
-.mdc[data-mini].wild .mc.r{justify-content:flex-start;border-right-width:5px;padding-left:2px}
-.mdc[data-mini].wild .mcnt{display:flex;align-items:center;justify-content:center;border-radius:5px;background:#1b1b2b;color:#fff;font-size:28px;font-weight:800}

@@ -66,8 +66,6 @@ export function PropertyFace({
       </div>
       <div
         className={`rentbox${color === PropertyColor.Railroad ? " rail-rows" : ""}`}
-        // The mini ladder sizes its rows by how many there are.
-        data-rows={mini ? rents.length : undefined}
       >
         <div className="hd">
           <span />
