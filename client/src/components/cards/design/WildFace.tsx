@@ -3,6 +3,7 @@
 // bottom banner and the left half of the shared rent table are printed
 // upside down, so flipping the card brings the other colour up.
 
+import type { CSSProperties } from "react";
 import {
   type Card,
   PropertyColor,
@@ -37,6 +38,32 @@ function Cell({
         </span>
       )}
       <Money v={rents[n - 1]!} />
+    </div>
+  );
+}
+
+/**
+ * Mini variant of the rent table (see "mini rent ladders" in card-design.css):
+ * one row per owned-count, the count in the middle and each colour's rent on
+ * its own side (the top colour on the left), all upright. The printed table
+ * (two colours sharing rows, one half upside down, fans and leader dots)
+ * cannot be read at phone sizes, and two stacked ladders of up to 7 rows
+ * would not fit between the banners.
+ */
+function MiniCell({
+  color,
+  n,
+  side,
+}: {
+  color: PropertyColor;
+  n: number;
+  side: "l" | "r";
+}) {
+  const rent = (RENT_VALUES[color] ?? [])[n - 1];
+  if (rent == null) return <div />;
+  return (
+    <div className={`mc ${side}`} style={{ "--c": BAND_BG[color] } as CSSProperties}>
+      <Money v={rent} />
     </div>
   );
 }
@@ -131,21 +158,35 @@ export function WildFace({
       <div className="badge br" style={{ transform: "rotate(180deg)" }}>
         <Money v={card.value} />
       </div>
-      <div className="table">
-        <div className="rt">{rent}</div>
-        {rows}
-        <div
-          className="rt inv"
-          style={{
-            textAlign: "right",
-            paddingRight: 0,
-            paddingLeft: 6,
-            direction: "rtl",
-          }}
-        >
-          {rent}
+      {mini ? (
+        <div className="mrent">
+          {Array.from({ length: Math.max(lt, lb) }, (_, i) => (
+            <div className="mrow" key={i}>
+              <MiniCell color={top} n={i + 1} side="l" />
+              <span className="mcnt" aria-hidden="true">
+                {i + 1}
+              </span>
+              <MiniCell color={bot} n={i + 1} side="r" />
+            </div>
+          ))}
         </div>
-      </div>
+      ) : (
+        <div className="table">
+          <div className="rt">{rent}</div>
+          {rows}
+          <div
+            className="rt inv"
+            style={{
+              textAlign: "right",
+              paddingRight: 0,
+              paddingLeft: 6,
+              direction: "rtl",
+            }}
+          >
+            {rent}
+          </div>
+        </div>
+      )}
     </FaceRoot>
   );
 }
