@@ -225,10 +225,13 @@ export function createWebSocketHandlers(
     // A game can end without anyone sending a message — a turn timing out, or
     // seats being swept after a restart leaving too few players to carry on.
     checkGameEnd(roomCode, "resign");
+    // The same goes for a turn: a clock running out hands it on with no message.
+    checkTurnChanged(roomCode);
     checkBotTurn(roomCode);
   });
 
   roomManager.setOnRoomCleaned((roomCode, playerIds) => {
+    announcedTurn.delete(roomCode);
     for (const id of playerIds) {
       playerSockets.delete(id);
     }
@@ -567,13 +570,8 @@ export function createWebSocketHandlers(
     broadcastToRoom(roomCode, { type: "GAME_STARTED" });
     sendStateToAll(roomCode);
 
-    const game = roomManager.getRoom(roomCode)!;
     track("game_started");
-    const currentPlayer = game.players[game.currentPlayerIndex]!;
-    broadcastToRoom(roomCode, {
-      type: "TURN_STARTED",
-      payload: { playerId: currentPlayer.id },
-    });
+    announceTurn(roomCode);
 
     checkBotTurn(roomCode);
   }
@@ -751,6 +749,7 @@ export function createWebSocketHandlers(
     onChange: (code) => {
       sendStateToAll(code);
       checkGameEnd(code);
+      checkTurnChanged(code);
     },
   });
   const checkBotTurn = botDriver.check;
@@ -802,18 +801,36 @@ export function createWebSocketHandlers(
     sendStateToAll(roomCode);
   }
 
+  /** Whose turn each room was last told it is, so a turn is announced once however it came to change. */
+  const announcedTurn = new Map<string, string>();
+
+  /** Tell the room whose turn it is, whether or not they were told already. */
+  function announceTurn(roomCode: string): void {
+    const turn = roomManager.getRoom(roomCode)?.turn;
+    if (!turn) return;
+    announcedTurn.set(roomCode, turn.playerId);
+    broadcastToRoom(roomCode, {
+      type: "TURN_STARTED",
+      payload: { playerId: turn.playerId },
+    });
+  }
+
+  /**
+   * Announce the turn if it has changed hands since the room was last told.
+   * Turns are handed on by people's plays, by bots, by a clock running out and
+   * by somebody leaving; all of them come through here, so a player is told
+   * "your turn" however it came to be (a bot finishing its turn used to say
+   * nothing at all).
+   */
   function checkTurnChanged(
     roomCode: string,
     previousTurnPlayerId?: string,
   ): void {
     const game = roomManager.getRoom(roomCode);
     if (!game || !game.turn) return;
-    if (game.turn.playerId !== previousTurnPlayerId) {
-      broadcastToRoom(roomCode, {
-        type: "TURN_STARTED",
-        payload: { playerId: game.turn.playerId },
-      });
-    }
+    const told = announcedTurn.get(roomCode) ?? previousTurnPlayerId;
+    if (game.turn.playerId !== told) announceTurn(roomCode);
+    else announcedTurn.set(roomCode, game.turn.playerId);
   }
 
   function handleUpdateSettings(
@@ -911,12 +928,7 @@ export function createWebSocketHandlers(
     broadcastToRoom(roomCode, { type: "GAME_STARTED" });
     sendStateToAll(roomCode);
 
-    if (game.turn) {
-      broadcastToRoom(roomCode, {
-        type: "TURN_STARTED",
-        payload: { playerId: game.turn.playerId },
-      });
-    }
+    if (game.turn) announceTurn(roomCode);
 
     checkBotTurn(roomCode);
   }

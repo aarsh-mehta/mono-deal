@@ -314,6 +314,61 @@ describe("what the table hears when something other than a play changes it", () 
   });
 });
 
+describe("announcing whose turn it is", () => {
+  it("a bot handing the turn to a person says so", async () => {
+    table = createTable();
+    const { game, clients, code } = table.start({ humans: ["Ann"], bots: 1 });
+    const [ann] = clients as [(typeof clients)[0]];
+    const me = playerOf(game, ann!.id);
+    me.hand = [money(1)];
+    ann!.send("END_TURN");
+    ann!.clear();
+
+    await table.botsIdle(code);
+
+    // The bot played its turn and the turn came back to Ann: she was told.
+    expect(game.turn!.playerId).toBe(ann!.id);
+    const told = ann!.ws.inbox.filter(
+      (m) => m.type === "TURN_STARTED" && m.payload.playerId === ann!.id,
+    );
+    expect(told).toHaveLength(1);
+  });
+
+  it("a turn that ran out of time is announced to the next player", () => {
+    jest.useFakeTimers();
+    table = createTable();
+    const { game, clients } = table.start({
+      humans: ["Ann", "Bob"],
+      settings: { turnTimer: 30 },
+    });
+    const [ann, bob] = clients as [(typeof clients)[0], (typeof clients)[0]];
+    ann!.clear();
+    bob!.clear();
+
+    jest.advanceTimersByTime(31_000);
+
+    expect(game.turn!.playerId).toBe(bob!.id);
+    const told = bob!.ws.inbox.filter(
+      (m) => m.type === "TURN_STARTED" && m.payload.playerId === bob!.id,
+    );
+    expect(told).toHaveLength(1);
+  });
+
+  it("a rematch announces the first turn once", () => {
+    table = createTable();
+    const { game, clients } = table.start({ humans: ["Ann", "Bob"] });
+    const [ann, bob] = clients as [(typeof clients)[0], (typeof clients)[0]];
+    game.phase = GamePhase.Finished;
+    game.winner = ann!.id;
+    ann!.clear();
+    bob!.clear();
+
+    ann!.send("REMATCH");
+
+    expect(bob!.ws.inbox.filter((m) => m.type === "TURN_STARTED")).toHaveLength(1);
+  });
+});
+
 describe("the plays a turn allows, over the wire", () => {
   /** Ann holds the turn with a Pass Go and money; a deck to draw from. */
   function passGoTable(settings: Record<string, unknown> = {}) {

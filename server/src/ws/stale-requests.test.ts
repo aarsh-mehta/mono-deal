@@ -212,6 +212,23 @@ describe("rematch and returning to the lobby", () => {
     expect(game.turn).toBe(turn);
   });
 
+  it("a card from the last game, tapped just after a rematch, is not an error", () => {
+    table = createTable();
+    const { game, clients } = table.start({ humans: ["Ann", "Bob"] });
+    const [ann] = clients as [typeof clients[0]];
+    const oldCard = playerOf(game, ann!.id).hand[0]!;
+    game.phase = GamePhase.Finished;
+    game.winner = ann!.id;
+    ann!.send("REMATCH");
+    const holder = clients.find((c) => c.id === game.turn!.playerId)!;
+    holder.clear();
+
+    // The tap was on its way before the screen heard about the new deal.
+    holder.send("PLAY_CARD_TO_BANK", { cardId: oldCard.id });
+
+    expect(holder.errors()).toEqual([]);
+  });
+
   it("returning to the lobby does not throw a game in progress away", () => {
     table = createTable();
     const { game, clients } = table.start({ humans: ["Ann", "Bob"] });

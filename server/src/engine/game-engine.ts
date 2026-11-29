@@ -57,6 +57,9 @@ export class GameEngine {
    */
   private readonly turnEnds = new WeakMap<GameState, Map<string, number>>();
 
+  /** When each game was last redealt for a rematch (see missingFromHand). */
+  private readonly rematchedAt = new WeakMap<GameState, number>();
+
   private noteTurnEnd(state: GameState): void {
     const playerId = state.turn?.playerId;
     if (!playerId) return;
@@ -409,6 +412,7 @@ export class GameEngine {
     state.turn = null;
     state.winner = null;
     state.gameEndedBroadcasted = false;
+    this.rematchedAt.set(state, Date.now());
 
     // Players who left stay listed as disconnected so they can reclaim their
     // seat by name — but they must NOT be marked connected here, or the
@@ -2260,7 +2264,12 @@ export class GameEngine {
     const done =
       this.findCardOnTable(player, cardId) !== null ||
       state.discardPile.some((c) => c.id === cardId);
-    return done
+    // A rematch dealt a moment ago: a card from the last game that somebody's
+    // screen had not yet let go of is late, not wrong.
+    const dealtAt = this.rematchedAt.get(state);
+    const justDealt =
+      dealtAt !== undefined && Date.now() - dealtAt <= RECENT_TURN_MS;
+    return done || justDealt
       ? new StaleRequestError(`Card ${cardId} was already played`)
       : new Error(`Card ${cardId} not in hand`);
   }
