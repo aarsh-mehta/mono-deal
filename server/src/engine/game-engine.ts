@@ -1332,8 +1332,13 @@ export class GameEngine {
 
     action.respondedPlayerIds.push(payerId);
     // Settle the win before resolving: resolving can end the turn, and the
-    // turn of a finished game must stay with whoever won it.
+    // turn of a finished game must stay with its holder. The source goes
+    // first, so if both would win it is the source's game. The payer is
+    // checked too: handing over a house (or a property of a set that carries
+    // one) banks the building above it for the payer, which can lift their
+    // own bank to the goal while they already hold the sets.
     this.checkWin(state, source);
+    if (state.phase === GamePhase.Playing) this.checkWin(state, payer);
     if (state.phase === GamePhase.Playing) this.tryResolveAction(state);
     state.lastActivityAt = Date.now();
   }

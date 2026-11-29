@@ -13,6 +13,7 @@ import {
   PropertyColor,
   SET_SIZE,
   RENT_VALUES,
+  bankTotal,
   isSetComplete,
 } from "../models/types.ts";
 
@@ -5379,6 +5380,156 @@ describe("GameEngine", () => {
       expect(target.hand).toHaveLength(
         targetHand + state.settings.drawCardsPerTurn,
       );
+    });
+
+    // A building a payer hands over can orphan the one above it, and that one
+    // goes into the PAYER's own bank. So a payment can lift the payer to the
+    // goal while they already hold the sets: the payer wins on the spot, and
+    // the turn stays with its holder, who is not the winner here.
+    describe("when paying banks an orphaned building for the payer", () => {
+      const GOAL = 10;
+      const HOTEL = 4;
+
+      /**
+       * `target` pays a 5M Debt Collector on the turn's last play. They hold
+       * three complete sets (the sets half of a win), DarkBlue carrying a house
+       * (3M) and a hotel (4M), a 2M card to settle with and `kept` more in the
+       * bank. Paying house + 2M settles it, and the hotel falls into their bank.
+       */
+      function buildingPayer(kept: number, goal = GOAL) {
+        const ctx = lastPlay(goal);
+        const { state, engine, player, target } = ctx;
+        giveCompleteSet(target, PropertyColor.Brown);
+        giveCompleteSet(target, PropertyColor.DarkBlue);
+        giveCompleteSet(target, PropertyColor.Green);
+        const set = target.properties[1]!;
+        set.house = { id: "pay_house", type: CardType.House, value: 3 };
+        set.hotel = { id: "pay_hotel", type: CardType.Hotel, value: HOTEL };
+        bankCard(target, "pay_2m", 2);
+        bankCard(target, "kept", kept);
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        expect(state.turn!.pendingAction!.amount).toBe(5);
+        return ctx;
+      }
+
+      it("ends the game for the payer and leaves the turn with its holder", () => {
+        // 6M kept + the 4M hotel is exactly the 10M goal.
+        const { state, engine, player, target } = buildingPayer(GOAL - HOTEL);
+        const before = snapshot(state);
+        const turnIndex = state.currentPlayerIndex;
+
+        engine.respondPayWithCards(state, target.id, ["pay_house", "pay_2m"]);
+
+        expect(bankTotal(target)).toBe(GOAL);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(target.id);
+        // Nobody drew and the turn did not move on: it is still the source's.
+        expect(state.turn!.playerId).toBe(player.id);
+        expect(state.currentPlayerIndex).toBe(turnIndex);
+        expect(snapshot(state)).toEqual(before);
+      });
+
+      it("does not end the game while the payer is a million short", () => {
+        const { state, engine, player, target } = buildingPayer(
+          GOAL - HOTEL - 1,
+        );
+        const targetHand = target.hand.length;
+
+        engine.respondPayWithCards(state, target.id, ["pay_house", "pay_2m"]);
+
+        expect(bankTotal(target)).toBe(GOAL - 1);
+        expect(player.bank).toHaveLength(2);
+        expectPlaysOn(state, target, targetHand);
+      });
+
+      it("keeps the source as the winner when both would reach the goal", () => {
+        const { state, engine, player, target } = buildingPayer(GOAL - HOTEL);
+        giveCompleteSet(player, PropertyColor.LightBlue);
+        giveCompleteSet(player, PropertyColor.Red);
+        giveCompleteSet(player, PropertyColor.Yellow);
+        // The 5M payment takes the source to the goal as well.
+        bankCard(player, "have", GOAL - 5);
+
+        engine.respondPayWithCards(state, target.id, ["pay_house", "pay_2m"]);
+
+        expect(bankTotal(player)).toBe(GOAL);
+        expect(bankTotal(target)).toBe(GOAL);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(player.id);
+        expect(state.turn!.playerId).toBe(player.id);
+      });
+
+      it("ends the game when the payer breaks a fourth set to pay and its house is banked", () => {
+        const { state, engine, player, target } = lastPlay(GOAL);
+        giveCompleteSet(target, PropertyColor.DarkBlue);
+        giveCompleteSet(target, PropertyColor.Green);
+        giveCompleteSet(target, PropertyColor.Utility);
+        const brown = giveCompleteSet(target, PropertyColor.Brown);
+        target.properties[3]!.house = {
+          id: "pay_house",
+          type: CardType.House,
+          value: 3,
+        };
+        // 7M kept + the 3M house that is orphaned by breaking Brown.
+        bankCard(target, "pay_4m", 4);
+        bankCard(target, "kept", GOAL - 3);
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        const before = snapshot(state);
+
+        // 1M property + 4M card settle the 5M debt.
+        engine.respondPayWithCards(state, target.id, [brown[0]!.id, "pay_4m"]);
+
+        expect(target.properties.filter((s) => isSetComplete(s))).toHaveLength(
+          3,
+        );
+        expect(bankTotal(target)).toBe(GOAL);
+        expect(state.phase).toBe(GamePhase.Finished);
+        expect(state.winner).toBe(target.id);
+        expect(state.turn!.playerId).toBe(player.id);
+        expect(snapshot(state)).toEqual(before);
+      });
+
+      it("changes nothing with the goal off", () => {
+        // Two sets only, so there is no sets win to wait for either.
+        const { state, engine, player, target } = lastPlay(0);
+        giveCompleteSet(target, PropertyColor.Brown);
+        giveCompleteSet(target, PropertyColor.DarkBlue);
+        const set = target.properties[1]!;
+        set.house = { id: "pay_house", type: CardType.House, value: 3 };
+        set.hotel = { id: "pay_hotel", type: CardType.Hotel, value: HOTEL };
+        bankCard(target, "pay_2m", 2);
+        const dc = givePlayerCard(
+          player,
+          makeAction(CardType.DebtCollector, 3),
+        );
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: target.id,
+        });
+        const targetHand = target.hand.length;
+
+        engine.respondPayWithCards(state, target.id, ["pay_house", "pay_2m"]);
+
+        expect(bankTotal(target)).toBe(HOTEL);
+        expectPlaysOn(state, target, targetHand);
+      });
     });
   });
 
