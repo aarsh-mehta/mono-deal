@@ -139,7 +139,7 @@ export function unseenTotal(view: BotView): number {
   return total;
 }
 
-function signatureValue(sig: string): number {
+export function signatureValue(sig: string): number {
   return Number(sig.split("|")[1]);
 }
 

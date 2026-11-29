@@ -200,6 +200,54 @@ export function isSetComplete(set: PropertySet): boolean {
   return set.cards.length >= SET_SIZE[set.color];
 }
 
+/**
+ * What `player` could charge for rent on `color`: every set of that colour
+ * counts together, buildings add only to a complete set. 0 with none.
+ */
+export function rentFor(
+  player: Pick<Player, "properties">,
+  color: PropertyColor,
+): number {
+  let totalCards = 0;
+  let hasHouse = false;
+  let hasHotel = false;
+
+  for (const set of player.properties) {
+    if (set.color === color) {
+      totalCards += set.cards.length;
+      if (set.house) hasHouse = true;
+      if (set.hotel) hasHotel = true;
+    }
+  }
+
+  if (totalCards === 0) return 0;
+
+  const rents = RENT_VALUES[color];
+  const idx = Math.min(totalCards, rents.length) - 1;
+  let rent = rents[idx]!;
+
+  if (totalCards >= SET_SIZE[color]) {
+    if (hasHouse) rent += 3;
+    if (hasHotel) rent += 4;
+  }
+
+  return rent;
+}
+
+/** Everything on the player's table that could be handed over: bank, properties, buildings. */
+export function tableValue(
+  player: Pick<Player, "bank" | "properties">,
+): number {
+  let total = 0;
+  for (const card of player.bank) total += card.value;
+  for (const set of player.properties) {
+    for (const card of set.cards) total += card.value;
+    if (set.house) total += set.house.value;
+    if (set.hotel) total += set.hotel.value;
+  }
+  return total;
+}
+
 export function getSetRent(set: PropertySet): number {
   const rents = RENT_VALUES[set.color];
   const idx = Math.min(set.cards.length, rents.length) - 1;
