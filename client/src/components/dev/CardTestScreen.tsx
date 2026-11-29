@@ -12,8 +12,9 @@
 //   • Card backs
 //   • States: rest / selected / disabled (sample card)
 //
-// `/test/cards?width=96|132|220` renders every card at that width instead of
-// the per-section defaults, so a face can be checked at all three sizes.
+// `/test/cards?width=54|76|96|132|220` renders every card at that width
+// instead of the per-section defaults, so a face can be checked at every size
+// (54 and 76 are the phone table and stack widths, 96 the phone hand).
 
 import { useSearchParams } from "react-router-dom";
 import { GameCard, CardBack } from "../cards/GameCard";
@@ -48,7 +49,7 @@ const PROPERTY_VALUES: Record<string, number> = {
   utility: 2,
 };
 
-const WIDTH_OPTIONS = [96, 132, 220];
+const WIDTH_OPTIONS = [54, 76, 96, 132, 220];
 
 let n = 0;
 const cid = () => `test-${++n}`;
