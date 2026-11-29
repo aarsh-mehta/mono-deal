@@ -20,13 +20,13 @@
 - Settings arriving through `UPDATE_SETTINGS` or `POST /api/rooms` go through `sanitizeSettings`.
 - One copy of the deck stays the official 106 cards (20 money, 28 property, 11 wild, 34 action, 13 rent). `createDeck(1)` must keep that composition.
 - Value ranges: `moneyGoal` is `0` (off) or `10`–`150`; `deckCount` is `1`–`4`. Defaults are `0` and `1`.
-- A house/hotel move costs a play only when `wildcardFlipCountsAsMove` is on. No new setting.
+- A house/hotel move costs a play only when `wildcardFlipCountsAsMove` is on. No new setting. (superseded 2026-11-29 — a building move always costs one move per card moved, see Decisions)
 - Out of scope: bot AI changes for the money goal, showing money progress in the table chrome, translating the end-game "sets" line for money wins, and anything in `docs/IMPLEMENTATION.md` / `docs/PENDING_REFACTORS.md`.
 
 ## Decisions
 
 **You decided:**
-- Moves of houses and hotels are free or cost a play according to the existing "wildcard flip counts as a move" toggle.
+- Moves of houses and hotels are free or cost a play according to the existing "wildcard flip counts as a move" toggle. (superseded 2026-11-29 — moving a house and hotel stack to another set or to the bank costs 2 moves, one per card moved; a lone house or lone hotel costs 1. Always, whatever `wildcardFlipCountsAsMove` says; that setting only governs wildcard flips. A stack that needs 2 moves with 1 left is refused with a clear message, and the client does not offer a stack the turn cannot pay for.)
 - A hotel moves only together with its house; a house with no hotel moves alone. Destinations are another complete set or the bank.
 - Paying a debt with a house from a house-plus-hotel set sends the hotel to the payer's bank.
 - Card counts already match the official deck and the discard pile already reshuffles into the draw pile (`GameEngine.drawCards`), so there is no change beyond regression tests.
@@ -147,12 +147,12 @@
   - `moving a stack to the bank banks both cards` (the set ends with `house` and `hotel` null).
   - `moves a lone hotel when requireHouseBeforeHotel is off`.
   - `rejects and leaves state unchanged` as an `it.each` over: target incomplete, target is Railroad, target already has a house, target is the same set, unknown card id, not the current player, a pending action exists, moving a hotel-only stack onto a set with no house while `requireHouseBeforeHotel` is on.
-  - `is free by default and costs a play when wildcardFlipCountsAsMove is on` (with the setting on and `movesPerTurn: 1`, the turn advances after the move; with the setting off, `cardsPlayed` is unchanged).
+  - `is free by default and costs a play when wildcardFlipCountsAsMove is on` (with the setting on and `movesPerTurn: 1`, the turn advances after the move; with the setting off, `cardsPlayed` is unchanged). (superseded 2026-11-29 — see "what a move costs" in the engine tests: one move per card moved, regardless of the setting)
   - `with the setting on and no plays left, the move is rejected`.
   - `picks the first eligible set when the player owns two complete sets of the target color` (`allowDuplicateSets`).
   - `banking a stack can win a money-goal game` (`moneyGoal: 10`, existing bank 4M, stack worth 7M). (superseded 2026-11-29 — the money goal is required in addition to the sets; see Decisions)
 - [ ] **Step 2: Run, expect FAIL** (method missing).
-- [ ] **Step 3: Implement `moveBuilding`.** Order: `assertCurrentPlayer`; reject while a pending action or `ActionPending` exists; find the source set by house/hotel id; build the stack (house plus hotel when the set has a hotel on a house; a hotel with no house moves alone). Validate everything before mutating, as `rearrangeProperty` does. For a set destination pick the first complete, non-Railroad/Utility/Unassigned set of that color, other than the source, that can take every card in the stack (no house for a house, no hotel for a hotel, and a hotel needs a house when `requireHouseBeforeHotel` is on). Bank destination pushes the stack into `player.bank`. Cost: when `wildcardFlipCountsAsMove` is on, call `assertCanPlay` first, then `incrementPlays` and `tryAutoEndTurn` after the move. Finish with `checkWin(state, player)` and `state.lastActivityAt = Date.now()`.
+- [ ] **Step 3: Implement `moveBuilding`.** Order: `assertCurrentPlayer`; reject while a pending action or `ActionPending` exists; find the source set by house/hotel id; build the stack (house plus hotel when the set has a hotel on a house; a hotel with no house moves alone). Validate everything before mutating, as `rearrangeProperty` does. For a set destination pick the first complete, non-Railroad/Utility/Unassigned set of that color, other than the source, that can take every card in the stack (no house for a house, no hotel for a hotel, and a hotel needs a house when `requireHouseBeforeHotel` is on). Bank destination pushes the stack into `player.bank`. Cost: when `wildcardFlipCountsAsMove` is on, call `assertCanPlay` first, then `incrementPlays` and `tryAutoEndTurn` after the move. (superseded 2026-11-29 — the cost is one move per card moved, `incrementPlays` once per building, checked against the moves left before anything is touched.) Finish with `checkWin(state, player)` and `state.lastActivityAt = Date.now()`.
 - [ ] **Step 4: Wire the message.** Add the type and union member; in the handler add the `case` and `handleMoveBuilding(ws, cardId, to)` copying `handleRearrangeProperty` (call `moveBuilding`, then `sendStateToAll`, `checkGameEnd`, `checkBotTurn`).
 - [ ] **Step 5: Run `bun test`. Expected: PASS.**
 - [ ] **Step 6: Commit** `feat: move houses and hotels between sets or to the bank`.
