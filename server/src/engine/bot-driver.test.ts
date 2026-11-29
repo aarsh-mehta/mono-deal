@@ -5,6 +5,7 @@ import { createBotDriver } from "./bot-driver.ts";
 import {
   CardType,
   GamePhase,
+  PropertyColor,
   TurnPhase,
   type GameSettings,
   type GameState,
@@ -283,6 +284,39 @@ describe("bot driver", () => {
 
     expect(noBotOwesAction(game)).toBe(true);
     expect(game.turn?.playerId).toBe(human!.id);
+  });
+
+  it("assigns the colour the bot chooses for a received wildcard", async () => {
+    const { code, game, players, bot, driver } = tableGame(["bot", "human"]);
+    const botPlayer = players[0]!;
+    const wildcard = {
+      id: "wc_choice",
+      type: CardType.PropertyWildcard,
+      value: 3,
+      colors: [PropertyColor.Red, PropertyColor.Yellow],
+    };
+    botPlayer.properties.push({
+      color: PropertyColor.Unassigned,
+      cards: [wildcard],
+      house: null,
+      hotel: null,
+    });
+    game.turn!.pendingWildcardAssignments = [
+      {
+        playerId: botPlayer.id,
+        cardId: wildcard.id,
+        availableColors: [PropertyColor.Red, PropertyColor.Yellow],
+      },
+    ];
+    game.turn!.phase = TurnPhase.ActionPending;
+    bot.chooseWildcardColor = () => PropertyColor.Yellow;
+
+    await settle(driver, code);
+
+    const yellow = botPlayer.properties.find(
+      (s) => s.color === PropertyColor.Yellow,
+    );
+    expect(yellow?.cards.map((c) => c.id)).toContain(wildcard.id);
   });
 
   it("still finishes a bot's turn when playing it throws once", async () => {

@@ -1,11 +1,11 @@
 import { type GameState, GamePhase } from "../models/types.ts";
 import type { GameEngine } from "./game-engine.ts";
-import type { BotPlayer } from "./bot.ts";
+import type { BotStrategy } from "./bot/types.ts";
 
 export interface BotDriverDeps {
   getRoom(code: string): GameState | null;
   engine: GameEngine;
-  bot: BotPlayer;
+  bot: BotStrategy;
   /** Called after every bot move: broadcast state and check for a win. */
   onChange(code: string): void;
   /** Wait before retrying after the loop throws. Default 1000; tests pass 0. */
@@ -118,7 +118,11 @@ export function createBotDriver(deps: BotDriverDeps): {
 
           if (game.phase !== GamePhase.Playing) return true;
 
-          const color = assignment.availableColors[0];
+          const color = botPlayer.chooseWildcardColor(
+            game,
+            bot.id,
+            assignment,
+          );
           if (color) {
             try {
               engine.assignReceivedWildcard(
