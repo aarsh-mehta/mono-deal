@@ -115,14 +115,54 @@ function noBotOwesAction(game: GameState): boolean {
   const turn = game.turn;
   if (!turn) return true;
 
-  const wildcard = turn.pendingWildcardAssignments?.[0];
-  if (wildcard) return !isBot(game, wildcard.playerId);
+  // The driver places a bot's wildcard wherever it sits in the queue.
+  const queued = turn.pendingWildcardAssignments ?? [];
+  if (queued.length > 0) return !queued.some((a) => isBot(game, a.playerId));
 
   if (turn.pendingAction) {
     return !owingAction(game).some((id) => isBot(game, id));
   }
 
   return !isBot(game, turn.playerId);
+}
+
+/**
+ * Whether the person's own screen offers them something to do: the wildcard
+ * they are asked to place (wherever it sits in the queue), an action waiting
+ * on them (a payment, an accept, the answer to a Just Say No), or their turn
+ * to play. These are the client's rules (ActionPrompt, GameTable). A table
+ * where no bot owes anything and this is false is waiting on nobody.
+ */
+function humanCanAct(game: GameState, humanId: string): boolean {
+  const turn = game.turn;
+  if (game.phase !== GamePhase.Playing || !turn) return true;
+  if ((turn.pendingWildcardAssignments ?? []).some((a) => a.playerId === humanId)) {
+    return true;
+  }
+  const action = turn.pendingAction;
+  if (action) {
+    const chain = action.justSayNoChain;
+    if (chain) {
+      return (
+        chain.targetPlayerId !== humanId &&
+        (action.sourcePlayerId === humanId || chain.initiatorTargetId === humanId)
+      );
+    }
+    return (
+      action.targetPlayerIds.includes(humanId) &&
+      !action.respondedPlayerIds.includes(humanId)
+    );
+  }
+  return turn.playerId === humanId && turn.phase === TurnPhase.Play;
+}
+
+/** A table no bot owes anything on and the person cannot act on either: it would wait for good. */
+function waitingOnNobody(game: GameState, humanId: string): boolean {
+  return (
+    game.phase === GamePhase.Playing &&
+    noBotOwesAction(game) &&
+    !humanCanAct(game, humanId)
+  );
 }
 
 /** Lets the human seat take one step, the way a person would. */
@@ -135,14 +175,15 @@ function standInAct(
   const turn = game.turn;
   if (game.phase !== GamePhase.Playing || !turn) return;
 
-  const wildcard = turn.pendingWildcardAssignments?.[0];
-  if (wildcard) {
-    if (wildcard.playerId === humanId && wildcard.availableColors[0]) {
+  const queued = turn.pendingWildcardAssignments ?? [];
+  if (queued.length > 0) {
+    const mine = queued.find((a) => a.playerId === humanId);
+    if (mine?.availableColors[0]) {
       engine.assignReceivedWildcard(
         game,
         humanId,
-        wildcard.cardId,
-        wildcard.availableColors[0],
+        mine.cardId,
+        mine.availableColors[0],
       );
     }
     return;
@@ -555,7 +596,7 @@ describe("bot driver", () => {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         await driver.check(code);
         await driver.idle(code);
-        if (!noBotOwesAction(game)) {
+        if (!noBotOwesAction(game) || waitingOnNobody(game, humanId)) {
           failures.push(
             `seed ${seed} round ${round} settings ${JSON.stringify(
               game.settings,
@@ -594,7 +635,7 @@ describe("bot driver", () => {
       for (let round = 0; round < maxRounds; round++) {
         await driver.check(code);
         await driver.idle(code);
-        if (!noBotOwesAction(game)) {
+        if (!noBotOwesAction(game) || waitingOnNobody(game, humanId)) {
           failures.push(`seed ${seed} round ${round} state ${describeState(game)}`);
           break;
         }

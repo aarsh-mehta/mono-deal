@@ -493,6 +493,11 @@ export function createWebSocketHandlers(
     playerSockets.set(player.id, ws);
     cancelSeatHold(player.id);
 
+    // Somebody coming back to a table that was left waiting on something that
+    // can no longer happen (a turn stuck mid-action while they were away) finds
+    // it put right, not as they left it.
+    roomManager.getEngine().healTurn(game);
+
     // Cancel any pending auto-end timer (human reconnected)
     const pendingEnd = autoEndTimers.get(roomCode);
     if (pendingEnd) {
