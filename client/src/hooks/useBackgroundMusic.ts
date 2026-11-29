@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useMusicPreference } from "./useMusicPreference";
 
 const MUSIC_TRACKS = [
   "/api/assets/mp3/soundtracks/casino-vip-music-minimal-casino-background-1-469423.mp3",
@@ -70,6 +71,8 @@ export function useBackgroundMusic() {
   const [volume, setVolume] = useState(0.3);
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
+  // The player's saved choice. Off by default; see useMusicPreference.
+  const wantsMusic = useMusicPreference((s) => s.enabled);
 
   // The track loaded into the element: its network URL and the blob: URL (or
   // the network URL itself when the download fell back to streaming).
@@ -272,7 +275,8 @@ export function useBackgroundMusic() {
     const onShow = () => {
       if (!wasPlaying) return;
       wasPlaying = false;
-      resume();
+      // Switched off in between (another tab, say): stay off.
+      if (useMusicPreference.getState().enabled) resume();
     };
 
     const onVisibility = () => {
@@ -316,17 +320,41 @@ export function useBackgroundMusic() {
 
   // ── public API ───────────────────────────────────────────────────
 
+  /**
+   * Called from taps that begin a game (create, join, start). Plays only when
+   * the player has music switched on: those taps are not a request for it.
+   */
   const startMusic = useCallback(() => {
+    if (!useMusicPreference.getState().enabled) return;
     if (isPlayingRef.current || startingRef.current) return; // already playing
     playTrack(MUSIC_TRACKS[trackIndexRef.current], 0);
   }, [playTrack]);
 
+  // Music is on but not playing: a reload, or a tab the browser would not
+  // let play yet. Start it with the next tap, which is the earliest a
+  // browser allows sound.
+  useEffect(() => {
+    if (!wantsMusic || isPlaying) return;
+    const onGesture = () => startMusic();
+    const events = ["click", "touchend", "keydown"] as const;
+    for (const e of events) {
+      window.addEventListener(e, onGesture, { capture: true, once: true });
+    }
+    return () => {
+      for (const e of events) window.removeEventListener(e, onGesture, true);
+    };
+  }, [wantsMusic, isPlaying, startMusic]);
+
+  /** The play/pause button. Pressing it is the player's choice, and it stays. */
   const toggleMusic = useCallback(() => {
+    const { setEnabled } = useMusicPreference.getState();
     if (isPlayingRef.current) {
       // Pause — the element keeps its position so we can resume.
+      setEnabled(false);
       pause();
       setIsPlaying(false);
     } else {
+      setEnabled(true);
       resume();
     }
   }, [pause, resume]);
