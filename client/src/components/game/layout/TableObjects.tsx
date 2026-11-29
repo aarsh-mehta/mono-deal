@@ -4,7 +4,7 @@
 //   MiniPile    — compact deck/discard for tight spots (mobile you-strip)
 //   PropertySetsRow — responsive grid of PropertySetDisplay stacks, with bank as first cell
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PropertySetDisplay } from "../PropertySetDisplay";
 import { CardBack, GameCard } from "../../cards/GameCard";
@@ -12,6 +12,7 @@ import { CARD_ASPECT } from "../../cards/design/constants";
 import type { Card, PropertySet, PropertyColor } from "../../../types/game";
 import type { TouchDropSpec } from "../../../utils/drop-zone";
 import { useI18n } from "../../../i18n";
+import { zoomScaleOf } from "../../../utils/zoom-scale";
 
 // ────────────────────────────────────────────────────────────────────
 // BankStack — money cards displayed as an overlapped stack of REAL
@@ -460,6 +461,47 @@ export function PropertySetsRow({
   isDragInProgress = false,
 }: PropertySetsRowProps & PropertySetsRowExtraProps) {
   const { t } = useI18n();
+  const cardWidth = compact ? 76 : 88;
+  const cellW = cardWidth + 12;
+  const gap = compact ? 6 : 10;
+
+  // Where the "+ NEW" slot goes when a drag starts. In the row it makes the
+  // row wider, and a centred row then slides sideways, moving the bank and
+  // the sets under the finger that is aiming at them. So while there is
+  // room for it beside the row (inside the nearest clipping ancestor, the
+  // board's scroll box) it is drawn just after the row's last cell, one gap
+  // away, without adding to the row's width. Without that room it joins the
+  // row as before. Decided at rest only, so it never flips mid-drag.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(isDragInProgress);
+  useLayoutEffect(() => {
+    draggingRef.current = isDragInProgress;
+  }, [isDragInProgress]);
+  const [roomBeside, setRoomBeside] = useState(false);
+  const slotBeside = roomBeside && !wrap && touchDropEnabled;
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || wrap || !touchDropEnabled) return;
+    let clip: HTMLElement | null = row.parentElement;
+    while (clip && getComputedStyle(clip).overflowX === "visible") {
+      clip = clip.parentElement;
+    }
+    if (!clip) return;
+    const box = clip;
+    const measure = () => {
+      if (draggingRef.current) return;
+      const inner =
+        box.getBoundingClientRect().right -
+        parseFloat(getComputedStyle(box).paddingRight);
+      const room = (inner - row.getBoundingClientRect().right) / zoomScaleOf(row);
+      setRoomBeside(room >= gap + cellW);
+    };
+    // Also fires once straight away, before the first paint.
+    const ro = new ResizeObserver(measure);
+    ro.observe(row);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [wrap, touchDropEnabled, gap, cellW]);
   const hasBank = Array.isArray(bank) && bank.length > 0;
   // Show the bank cell whenever the player can interact with this board
   // (their own table) — even when empty — so it can serve as a touch
@@ -487,16 +529,15 @@ export function PropertySetsRow({
     );
   }
 
-  // Fixed cell dimensions (no scale-to-fit shrinking — cards stay readable).
-  // Card width passed to PropertySetDisplay (88 lg / 76 compact); cell width
-  // matches with a small gutter for the progress badge.
-  const cardWidth = compact ? 76 : 88;
-  const cellW = cardWidth + 12;
-  const gap = compact ? 6 : 10;
-
+  // Fixed cell dimensions (no scale-to-fit shrinking — cards stay readable):
+  // cardWidth / cellW / gap above. Card width passed to PropertySetDisplay
+  // (88 lg / 76 compact); cell width matches with a small gutter for the
+  // progress badge.
   return (
     <div
+      ref={rowRef}
       style={{
+        position: "relative",
         display: "flex",
         flexWrap: wrap ? "wrap" : "nowrap",
         gap,
@@ -563,6 +604,11 @@ export function PropertySetsRow({
             exit={{ opacity: 0, width: 0, marginLeft: -gap }}
             transition={{ duration: 0.18, ease: [0.22, 0.9, 0.32, 1] }}
             style={{
+              ...(slotBeside
+                ? // Beside the row, where the row's gap would have put it
+                  // (top = the row's paddingTop).
+                  { position: "absolute", top: 4, left: `calc(100% + ${gap}px)` }
+                : null),
               display: "flex",
               justifyContent: "center",
               flexShrink: 0,
