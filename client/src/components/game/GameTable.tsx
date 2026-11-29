@@ -5,6 +5,7 @@ import type {
   ClientGameState,
   PropertyColor,
 } from "../../types/game";
+import type { ActionRef } from "./ActionPrompt";
 import {
   GamePhase,
   TurnPhase,
@@ -20,6 +21,11 @@ import { useI18n } from "../../i18n";
 import { fmt } from "../../i18n/format";
 import { getTheme } from "../../theme/colors";
 import { validateActionCard } from "../../utils/card-validation";
+import { myWildcardAssignment } from "../../utils/turn-state";
+import {
+  buildingMoveProblem,
+  buildingMovesLeft,
+} from "../../utils/building-moves";
 import { PlayerTurnBar } from "./PlayerTurnBar";
 import { CardActionDialog } from "./CardActionDialog";
 import { ActionPrompt } from "./ActionPrompt";
@@ -67,9 +73,10 @@ interface GameTableProps {
   onAssignReceivedWildcard?: (cardId: string, color: PropertyColor) => void;
   onEndTurn: () => void;
   onDiscardCards: (cardIds: string[]) => void;
-  onPayWithCards: (cardIds: string[]) => void;
-  onJustSayNo: () => void;
-  onAcceptAction: () => void;
+  /** `ref` says which action the payer was looking at (see the server's ActionRef). */
+  onPayWithCards: (cardIds: string[], ref: ActionRef) => void;
+  onJustSayNo: (ref: ActionRef) => void;
+  onAcceptAction: (ref: ActionRef) => void;
   onRematch?: () => void;
   onReturnToLobby?: () => void;
   onGoHome?: () => void;
@@ -206,7 +213,9 @@ export function GameTable({
   const timeLeft = useTurnTimer(
     gameState.phase === GamePhase.Finished
       ? null
-      : (gameState.turn?.expiresAt ?? null),
+      : (gameState.turn?.expiresAt ??
+          gameState.turn?.responseExpiresAt ??
+          null),
     gameState.phase === GamePhase.Finished
       ? null
       : (gameState.turn?.pausedTimeLeft ?? null),
@@ -214,9 +223,8 @@ export function GameTable({
     play,
   );
   const pendingAction = gameState.turn?.pendingAction;
-  const pendingWildcardAssignment =
-    gameState.turn?.pendingWildcardAssignments?.[0] ||
-    gameState.turn?.pendingWildcardAssignment;
+  // The wildcard this player is asked to place, wherever it is in the queue.
+  const myWildcard = myWildcardAssignment(gameState.turn, playerId);
   const hasResigned = me?.connected === false;
 
   const [isDiscarding, setIsDiscarding] = useState(false);
@@ -235,7 +243,10 @@ export function GameTable({
     gameState.settings.maxHandSize !== 999 &&
     me.hand.length > gameState.settings.maxHandSize;
 
-  const needsDiscard = hasTooManyCards && (cardsPlayed >= 3 || isDiscarding);
+  const movesPerTurn = gameState.settings.movesPerTurn;
+  // Out of plays with too many cards: the only thing left to do is discard.
+  const needsDiscard =
+    hasTooManyCards && (cardsPlayed >= movesPerTurn || isDiscarding);
 
   const handleEndTurn = useCallback(() => {
     if (hasTooManyCards) {
@@ -264,7 +275,7 @@ export function GameTable({
         me.hand &&
         me.hand.length - 1 <= gameState.settings.maxHandSize
       ) {
-        if (cardsPlayed >= 3 || isDiscarding) {
+        if (cardsPlayed >= movesPerTurn || isDiscarding) {
           onEndTurn();
         }
       }
@@ -388,6 +399,36 @@ export function GameTable({
       setSelectedCard(null);
     },
     [onPlayAction],
+  );
+
+  // Moving a house/hotel stack costs a move per card moved. The board only
+  // lets a stack be picked up when the turn can pay for it (buildingMovesLeft),
+  // and a drop that would still be refused (a Railroad, an incomplete set, a
+  // taken slot) says why instead of sending it.
+  const buildingMoves = buildingMovesLeft(
+    gameState.settings,
+    gameState.turn,
+    playerId,
+  );
+  const handleMoveBuilding = useCallback(
+    (cardId: string, to: BuildingDestination) => {
+      if (!onMoveBuilding || !me) return;
+      const problem = buildingMoveProblem(
+        me,
+        gameState.settings,
+        gameState.turn,
+        playerId,
+        cardId,
+        to,
+      );
+      if (problem) {
+        setToast(problem);
+        play("error");
+        return;
+      }
+      onMoveBuilding(cardId, to);
+    },
+    [onMoveBuilding, me, gameState.settings, gameState.turn, playerId, setToast, play],
   );
 
   const handleWildcardClick = useCallback(
@@ -594,7 +635,8 @@ export function GameTable({
             onRainbowDrop={(card) => setRainbowDropData({ card })}
             onWildcardClick={handleWildcardClick}
             onRearrangeProperty={onRearrangeProperty}
-            onMoveBuilding={onMoveBuilding}
+            onMoveBuilding={onMoveBuilding && handleMoveBuilding}
+            buildingMovesLeft={buildingMoves}
             setDraggingCard={setDraggingCard}
             bottomBar={bottomBar}
           />
@@ -612,7 +654,8 @@ export function GameTable({
               onRainbowDrop={(card) => setRainbowDropData({ card })}
               onWildcardClick={handleWildcardClick}
               onRearrangeProperty={onRearrangeProperty}
-              onMoveBuilding={onMoveBuilding}
+              onMoveBuilding={onMoveBuilding && handleMoveBuilding}
+              buildingMovesLeft={buildingMoves}
               onCardClick={handleHandCardTap}
               onPlayAction={handlePlayAction}
               onEndTurn={handleEndTurn}
@@ -691,22 +734,19 @@ export function GameTable({
       )}
 
       {/* Wildcard Assignment Prompt (when receiving wildcard via steal/swap) */}
-      {pendingWildcardAssignment &&
-        pendingWildcardAssignment.playerId === playerId &&
-        me &&
-        onAssignReceivedWildcard && (
-          <WildcardAssignmentPrompt
-            assignment={pendingWildcardAssignment}
-            card={
-              me.properties
-                .flatMap((s) => s.cards)
-                .find((c) => c.id === pendingWildcardAssignment.cardId)!
-            }
-            player={me}
-            settings={gameState.settings}
-            onAssign={onAssignReceivedWildcard}
-          />
-        )}
+      {myWildcard && me && onAssignReceivedWildcard && (
+        <WildcardAssignmentPrompt
+          assignment={myWildcard}
+          card={
+            me.properties
+              .flatMap((s) => s.cards)
+              .find((c) => c.id === myWildcard.cardId)!
+          }
+          player={me}
+          settings={gameState.settings}
+          onAssign={onAssignReceivedWildcard}
+        />
+      )}
 
       {/* Settings Panel */}
       <CreditsModal isOpen={modal === "credits"} onClose={closeModal} />

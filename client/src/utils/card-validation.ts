@@ -194,7 +194,10 @@ export function canPlayDoubleTheRent(
     return { valid: false, reason: "Player not found" };
   }
 
-  if (gameState.turn && gameState.turn.cardsPlayed >= 2) {
+  if (
+    gameState.turn &&
+    gameState.settings.movesPerTurn - gameState.turn.cardsPlayed < 2
+  ) {
     return {
       valid: false,
       reason: "You need at least 2 remaining moves to play Double the Rent",

@@ -13,15 +13,22 @@ import { PrimaryButton, DangerButton } from "../ui/Button";
 import { useGameStore } from "../../hooks/useGameStore";
 import { useI18n } from "../../i18n";
 import { fmt } from "../../i18n/format";
+import { actionRef } from "../../utils/turn-state";
+
+/** What a reply says it is answering: the action, and how deep its Just Say No chain was. */
+export interface ActionRef {
+  actionId?: string;
+  chainDepth: number;
+}
 
 interface ActionPromptProps {
   action: PendingAction;
   playerId: string;
   players: ClientPlayer[];
   settings: GameSettings;
-  onPayWithCards: (cardIds: string[]) => void;
-  onJustSayNo: () => void;
-  onAccept: () => void;
+  onPayWithCards: (cardIds: string[], ref: ActionRef) => void;
+  onJustSayNo: (ref: ActionRef) => void;
+  onAccept: (ref: ActionRef) => void;
 }
 
 export function ActionPrompt({
@@ -36,6 +43,9 @@ export function ActionPrompt({
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const useSocialistTheme = useGameStore((s) => s.useSocialistTheme);
   const { t } = useI18n();
+  // Sent back with every answer, so one that arrives after the table has moved
+  // on (a second tap, an update that crossed it) is recognised as late.
+  const ref = actionRef(action);
   const isSource = action.sourcePlayerId === playerId;
   const isTarget = action.targetPlayerIds.includes(playerId);
   const hasResponded = action.respondedPlayerIds.includes(playerId);
@@ -272,7 +282,7 @@ export function ActionPrompt({
     <div style={{ display: "flex", gap: 8 }}>
       {needsPayment && (
         <PrimaryButton
-          onClick={() => onPayWithCards(selectedCardIds)}
+          onClick={() => onPayWithCards(selectedCardIds, ref)}
           disabled={!canSubmitPayment}
           fullWidth
           size="lg"
@@ -286,13 +296,13 @@ export function ActionPrompt({
       )}
 
       {!needsPayment && (
-        <PrimaryButton onClick={onAccept} fullWidth size="lg">
+        <PrimaryButton onClick={() => onAccept(ref)} fullWidth size="lg">
           {soc ? t.socialist.comply : t.prompts.accept}
         </PrimaryButton>
       )}
 
       {hasJustSayNo && (
-        <DangerButton onClick={onJustSayNo} fullWidth size="lg">
+        <DangerButton onClick={() => onJustSayNo(ref)} fullWidth size="lg">
           {soc ? `${t.socialist.counterIntelligence}!` : `${t.actions.justSayNo}!`}
         </DangerButton>
       )}

@@ -215,6 +215,8 @@ export const TurnPhase = {
 export type TurnPhase = (typeof TurnPhase)[keyof typeof TurnPhase];
 
 export interface PendingAction {
+  /** Names the action while it waits; replies carry it back (see the server). */
+  id?: string;
   type:
     | "rent"
     | "debtCollector"
@@ -254,6 +256,8 @@ export interface TurnState {
   rentMultiplier: number;
   expiresAt: number | null;
   pausedTimeLeft: number | null;
+  /** Deadline for the answer while the turn clock is paused on other players. */
+  responseExpiresAt?: number | null;
 }
 
 export interface ClientGameState {

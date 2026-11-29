@@ -419,6 +419,8 @@ export interface PropertySetsRowProps {
   ) => void;
   /** Fired when a house/hotel is pointer-dragged onto a drop zone. */
   onBuildingDrop?: (card: Card, targetSpec: TouchDropSpec) => void;
+  /** Moves the turn can still spend on moving buildings (see PropertySetDisplay). */
+  buildingMovesLeft?: number;
   /** Fired when wildcard drag starts/ends (for parent to track draggingCard). */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
 }
@@ -455,6 +457,7 @@ export function PropertySetsRow({
   onWildcardClick,
   onWildcardDrop,
   onBuildingDrop,
+  buildingMovesLeft,
   onDragActiveChange,
   wrap = false,
   touchDropEnabled = false,
@@ -589,6 +592,7 @@ export function PropertySetsRow({
             onWildcardClick={onWildcardClick}
             onWildcardDrop={onWildcardDrop}
             onBuildingDrop={onBuildingDrop}
+            buildingMovesLeft={buildingMovesLeft}
             onDragActiveChange={onDragActiveChange}
             cardWidth={cardWidth}
           />

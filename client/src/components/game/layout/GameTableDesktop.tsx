@@ -41,6 +41,8 @@ interface GameTableDesktopProps {
     createNewSet?: boolean,
   ) => void;
   onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
+  /** Moves the turn can still spend on moving buildings (a stack costs a move per card). */
+  buildingMovesLeft?: number;
   setDraggingCard: (card: Card | null) => void;
   /** Bottom-bar (turn pill, end turn, hand). Already handles hand interactions. */
   bottomBar: React.ReactNode;
@@ -57,6 +59,7 @@ export function GameTableDesktop({
   onWildcardClick,
   onRearrangeProperty,
   onMoveBuilding,
+  buildingMovesLeft,
   setDraggingCard,
   bottomBar,
 }: GameTableDesktopProps) {
@@ -407,6 +410,7 @@ export function GameTableDesktop({
             onWildcardClick={onWildcardClick}
             onRearrangeProperty={onRearrangeProperty}
             onMoveBuilding={onMoveBuilding}
+            buildingMovesLeft={buildingMovesLeft}
             setDraggingCard={setDraggingCard}
             setToast={setToast}
             bottomBar={bottomBar}
@@ -441,6 +445,8 @@ interface YourTableGridProps {
     createNewSet?: boolean,
   ) => void;
   onMoveBuilding?: (cardId: string, to: BuildingDestination) => void;
+  /** Moves the turn can still spend on moving buildings (a stack costs a move per card). */
+  buildingMovesLeft?: number;
   setDraggingCard: (card: Card | null) => void;
   setToast: (msg: string) => void;
   bottomBar: React.ReactNode;
@@ -458,6 +464,7 @@ function YourTableGrid({
   onWildcardClick,
   onRearrangeProperty,
   onMoveBuilding,
+  buildingMovesLeft,
   setDraggingCard,
   setToast,
   bottomBar,
@@ -511,6 +518,7 @@ function YourTableGrid({
           onWildcardClick={onWildcardClick}
           onRearrangeProperty={onRearrangeProperty}
           onMoveBuilding={onMoveBuilding}
+          buildingMovesLeft={buildingMovesLeft}
           onDragActiveChange={boardHandlers.onDragActiveChange}
         />
       </div>

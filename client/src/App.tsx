@@ -11,6 +11,7 @@ import { useWebSocket } from "./hooks/useWebSocket";
 import { useGameStore } from "./hooks/useGameStore";
 import { getTheme } from "./theme/colors";
 import { hostOf } from "./utils/host";
+import { createSendGuard } from "./utils/send-guard";
 import { useSoundManager } from "./hooks/useSoundManager";
 import { useHaptics } from "./hooks/useHaptics";
 import { useBackgroundMusic } from "./hooks/useBackgroundMusic";
@@ -28,6 +29,13 @@ import {
 } from "./types/game";
 import { AnimatePresence, motion } from "framer-motion";
 import { useI18n } from "./i18n";
+
+/** What the server answers when it will not seat us at a table we left (see rejoiningRef). */
+const SEAT_LOST = new Set([
+  "Game not found",
+  "Game already started",
+  "Game is full",
+]);
 
 // Module-level flag: set by handleGoHome so DeepLinkRedirect sends us to "/"
 // instead of "/join/:code" during the leaving transition.
@@ -138,7 +146,14 @@ function AppMain() {
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[] | null>(
     null,
   );
-  const sendRef = useRef<(data: Record<string, unknown>) => void>(() => {});
+  const sendRef = useRef<(data: Record<string, unknown>) => boolean>(
+    () => false,
+  );
+  // One tap, one request: see SendGuard.
+  const guardRef = useRef(createSendGuard());
+  // True from the moment we ask to sit back down at our table until the server
+  // answers, so a refusal can be told apart from an error in a game.
+  const rejoiningRef = useRef(false);
 
   const { play } = useSoundManager();
   const { haptic } = useHaptics();
@@ -152,6 +167,7 @@ function AppMain() {
 
       switch (msg.type) {
         case "ROOM_JOINED":
+          rejoiningRef.current = false;
           setPlayer(msg.payload.playerId, playerName ?? "Player");
           setRoomCode(msg.payload.roomCode);
           setGameState(msg.payload.state);
@@ -271,6 +287,27 @@ function AppMain() {
           break;
 
         case "ERROR":
+          // Whatever was refused can be tried again straight away.
+          guardRef.current.reset();
+          // Asking to sit back down at our table was refused: the seat was
+          // given up while we were away (a minute without a connection), or
+          // the game is gone. The table on screen is a ghost, and leaving it
+          // up leaves a player stabbing at cards that do nothing until they
+          // reload. Say so and go home instead.
+          if (
+            rejoiningRef.current &&
+            SEAT_LOST.has(msg.payload.message) &&
+            useGameStore.getState().gameState &&
+            !isSpectatingNow()
+          ) {
+            rejoiningRef.current = false;
+            setIsReconnecting(false);
+            reset();
+            navigate("/", { replace: true });
+            setToast("You were dropped from that game");
+            break;
+          }
+          rejoiningRef.current = false;
           play("error");
           haptic("error");
           setError(msg.payload.message);
@@ -307,6 +344,7 @@ function AppMain() {
       setToast,
       recordWin,
       recordLoss,
+      reset,
       play,
       haptic,
     ],
@@ -335,6 +373,7 @@ function AppMain() {
     }
     const path = window.location.pathname;
     if (rc && pn && (path.startsWith("/room/") || path.startsWith("/game/"))) {
+      rejoiningRef.current = true;
       sendRef.current({
         type: "JOIN_ROOM",
         payload: { roomCode: rc, playerName: pn, playerId: pid || undefined },
@@ -357,7 +396,34 @@ function AppMain() {
     }
   }, []);
 
-  const { connect, send, disconnect } = useWebSocket(handleMessage, handleWsOpen);
+  // In a room or a game the page is waiting to hear from the server, so it
+  // checks that it still can (see HEARTBEAT_MS).
+  const shouldBeListening = useCallback(() => {
+    const path = window.location.pathname;
+    return path.startsWith("/game/") || path.startsWith("/room/");
+  }, []);
+
+  const { connect, send, disconnect } = useWebSocket(
+    handleMessage,
+    handleWsOpen,
+    shouldBeListening,
+  );
+
+  /**
+   * Send a request unless the same one just went out. When there is no open
+   * connection the request cannot go, so say so rather than letting a tap do
+   * nothing at all (the page is already reconnecting).
+   */
+  const sendOnce = useCallback(
+    (key: string, data: Record<string, unknown>) => {
+      if (!guardRef.current.allow(key)) return;
+      if (!send(data)) {
+        guardRef.current.release(key);
+        setToast("Reconnecting… try again in a moment");
+      }
+    },
+    [send, setToast],
+  );
 
   useEffect(() => {
     sendRef.current = send;
@@ -481,8 +547,8 @@ function AppMain() {
 
   const handleStartGame = useCallback(() => {
     startMusic();
-    send({ type: "START_GAME" });
-  }, [send, startMusic]);
+    sendOnce("start", { type: "START_GAME" });
+  }, [sendOnce, startMusic]);
 
   const handleAddBot = useCallback(() => {
     send({ type: "ADD_BOT" });
@@ -496,8 +562,8 @@ function AppMain() {
   );
 
   const handleRematch = useCallback(() => {
-    send({ type: "REMATCH" });
-  }, [send]);
+    sendOnce("rematch", { type: "REMATCH" });
+  }, [sendOnce]);
 
   const handleGoHome = useCallback(() => {
     // Set leaving flag so DeepLinkRedirect sends us to "/" instead of
@@ -522,8 +588,8 @@ function AppMain() {
   }, [send]);
 
   const handleReturnToLobby = useCallback(() => {
-    send({ type: "RETURN_TO_LOBBY" });
-  }, [send]);
+    sendOnce("return-to-lobby", { type: "RETURN_TO_LOBBY" });
+  }, [sendOnce]);
 
   const handleDevInjectCard = useCallback(
     (cardType: unknown, targetPlayerId: string, colors?: unknown[]) => {
@@ -696,7 +762,7 @@ function AppMain() {
                 onPlayToBank={(cardId) => {
                   play("cardPlay");
                   haptic("play");
-                  send({
+                  sendOnce(`bank:${cardId}`, {
                     type: "PLAY_CARD_TO_BANK",
                     payload: { cardId },
                   });
@@ -704,7 +770,7 @@ function AppMain() {
                 onPlayToProperty={(cardId, asColor, groupWithUnassigned) => {
                   play("cardPlay");
                   haptic("play");
-                  send({
+                  sendOnce(`property:${cardId}`, {
                     type: "PLAY_CARD_TO_PROPERTY",
                     payload: { cardId, asColor, groupWithUnassigned },
                   });
@@ -712,39 +778,56 @@ function AppMain() {
                 onPlayAction={(payload) => {
                   play("actionPlayed");
                   haptic("play");
-                  send({ type: "PLAY_ACTION_CARD", payload });
+                  sendOnce(`action:${String(payload.cardId)}`, {
+                    type: "PLAY_ACTION_CARD",
+                    payload,
+                  });
                 }}
                 onRearrangeProperty={(cardId, toColor, createNewSet) => {
-                  send({
+                  sendOnce(`flip:${cardId}:${toColor}`, {
                     type: "REARRANGE_PROPERTY",
                     payload: { cardId, toColor, createNewSet },
                   });
                 }}
                 onMoveBuilding={(cardId, to) => {
-                  send({
+                  sendOnce(`building:${cardId}`, {
                     type: "MOVE_BUILDING",
                     payload: { cardId, to },
                   });
                 }}
                 onAssignReceivedWildcard={(cardId, color) => {
-                  send({
+                  sendOnce(`assign:${cardId}`, {
                     type: "ASSIGN_RECEIVED_WILDCARD",
                     payload: { cardId, color },
                   });
                 }}
-                onEndTurn={() => send({ type: "END_TURN" })}
+                onEndTurn={() => sendOnce("end-turn", { type: "END_TURN" })}
                 onDiscardCards={(cardIds) =>
-                  send({ type: "DISCARD_CARDS", payload: { cardIds } })
+                  sendOnce(`discard:${cardIds.join(",")}`, {
+                    type: "DISCARD_CARDS",
+                    payload: { cardIds },
+                  })
                 }
-                onPayWithCards={(cardIds) => {
+                onPayWithCards={(cardIds, ref) => {
                   play("payment");
-                  send({ type: "PAY_WITH_CARDS", payload: { cardIds } });
+                  sendOnce(`pay:${ref.actionId}:${ref.chainDepth}`, {
+                    type: "PAY_WITH_CARDS",
+                    payload: { cardIds, ...ref },
+                  });
                 }}
-                onJustSayNo={() => {
+                onJustSayNo={(ref) => {
                   play("justSayNo");
-                  send({ type: "JUST_SAY_NO" });
+                  sendOnce(`jsn:${ref.actionId}:${ref.chainDepth}`, {
+                    type: "JUST_SAY_NO",
+                    payload: ref,
+                  });
                 }}
-                onAcceptAction={() => send({ type: "ACCEPT_ACTION" })}
+                onAcceptAction={(ref) =>
+                  sendOnce(`accept:${ref.actionId}:${ref.chainDepth}`, {
+                    type: "ACCEPT_ACTION",
+                    payload: ref,
+                  })
+                }
                 onRematch={handleRematch}
                 onReturnToLobby={handleReturnToLobby}
                 onGoHome={handleGoHome}

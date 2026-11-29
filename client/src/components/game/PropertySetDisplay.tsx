@@ -21,6 +21,7 @@ import {
 } from "../../utils/drop-zone";
 import { useI18n } from "../../i18n";
 import { zoomScaleOf } from "../../utils/zoom-scale";
+import { canLiftStack } from "../../utils/building-moves";
 
 const DRAG_THRESHOLD = 8; // px of movement before drag activates
 
@@ -48,6 +49,12 @@ interface PropertySetDisplayProps {
   /** Fired when the user drags a house or hotel to a drop zone. The set it
    *  sits on is the source; the server moves the whole stack. */
   onBuildingDrop?: (card: Card, target: TouchDropSpec) => void;
+  /**
+   * Moves the turn can still spend on moving buildings. Moving a stack costs a
+   * move per card (a house and hotel together are two), so a stack the turn
+   * cannot pay for is not offered for dragging. Left out, nothing is held back.
+   */
+  buildingMovesLeft?: number;
   /** Fired when wildcard drag starts/ends, so parent can set draggingCard. */
   onDragActiveChange?: (isDragging: boolean, card: Card | null) => void;
 }
@@ -71,6 +78,7 @@ export const PropertySetDisplay = memo(function PropertySetDisplay({
   dropTarget = null,
   onWildcardDrop,
   onBuildingDrop,
+  buildingMovesLeft,
   onDragActiveChange,
 }: PropertySetDisplayProps) {
   const { t } = useI18n();
@@ -369,7 +377,10 @@ export const PropertySetDisplay = memo(function PropertySetDisplay({
             const isDraggable =
               isYou &&
               isCurrentTurn &&
-              (card.type === CardType.PropertyWildcard || isBuildingCard(card));
+              (card.type === CardType.PropertyWildcard ||
+                (isBuildingCard(card) &&
+                  (buildingMovesLeft === undefined ||
+                    canLiftStack(set, buildingMovesLeft))));
             return (
               <motion.div
                 key={card.id ?? i}
