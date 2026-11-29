@@ -384,6 +384,25 @@ html:lang(ur) body {
   );
 }
 
+/* What shows in the safe-area strips (the body padding no surface covers)
+   and anywhere the page is overscrolled. App sets --page-bg to the current
+   theme's edge felt (App.tsx); the fallback is the default emerald's. */
+html {
+  background-color: var(--page-bg, #0e2a1f);
+  /* The felt's own vignette darkens it toward the bottom edge, so the strip
+     under the surface gets the same shade (35% black, as measured against
+     the felt-surface's bottom edge) to keep that seam quiet. The split sits
+     mid-page, always behind a surface. */
+  background-image: linear-gradient(
+    to bottom,
+    transparent 50%,
+    rgb(0 0 0 / 0.35) 50%
+  );
+  /* No rubber-band: it would drag the page off the felt and expose whatever
+     is behind it. */
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -394,6 +413,7 @@ body {
   min-height: 100dvh;
   font-family: var(--font-ui);
   color: #1c1a14;
+  overscroll-behavior: none;
   /* Safe area insets for iOS/Android */
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);

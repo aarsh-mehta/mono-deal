@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useGameStore } from "./hooks/useGameStore";
+import { getTheme } from "./theme/colors";
 import { useSoundManager } from "./hooks/useSoundManager";
 import { useHaptics } from "./hooks/useHaptics";
 import { useBackgroundMusic } from "./hooks/useBackgroundMusic";
@@ -64,6 +65,17 @@ function AppMain() {
   } = useGameStore();
 
   const useSocialistTheme = useGameStore((s) => s.useSocialistTheme);
+  const theme = useGameStore((s) => s.theme);
+
+  // Paint the page behind the app (the safe-area strips above and below the
+  // felt, and any overscroll) in the current theme's edge colour instead of
+  // the browser's white. See `html` in index.css.
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--page-bg",
+      getTheme(theme).felt2,
+    );
+  }, [theme]);
 
   // Keep the HTML page title & SEO meta tags in sync with the mode.
   useEffect(() => {
