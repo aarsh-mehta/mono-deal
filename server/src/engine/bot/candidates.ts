@@ -94,6 +94,11 @@ const HIDDEN_ACTIONS = new Set([
   "rentWild",
 ]);
 
+/** A step whose result the bot cannot foresee: a draw, or an answer from an opponent. */
+export function isHiddenStep(step: Step): boolean {
+  return step.op === "action" && HIDDEN_ACTIONS.has(step.payload.action);
+}
+
 /** Identical cards (same type, value, colours) are tried once. */
 function distinct(cards: Card[]): Card[] {
   const seen = new Set<string>();
@@ -181,7 +186,7 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       label,
       moves,
       free: moves === 0,
-      hidden: steps.some((s) => s.op === "action" && HIDDEN_ACTIONS.has(s.payload.action)),
+      hidden: steps.some(isHiddenStep),
     });
 
   const opponents = distinctOpponents(state, meId);

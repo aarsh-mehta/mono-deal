@@ -5,12 +5,13 @@ import type {
 } from "../models/types.ts";
 import type { GameEngine } from "./game-engine.ts";
 import { LegacyBot } from "./bot/legacy.ts";
+import { PlannerBot } from "./bot/planner-bot.ts";
 import type { BotStrategy, BotStrategyName } from "./bot/types.ts";
 
-/** How each named strategy is built. `planner` is swapped in by Task 10. */
+/** How each named strategy is built. */
 const registry: Record<BotStrategyName, (engine: GameEngine) => BotStrategy> = {
   legacy: (engine) => new LegacyBot(engine),
-  planner: (engine) => new LegacyBot(engine),
+  planner: (engine) => new PlannerBot(engine),
 };
 
 /** A name from an option or BOT_STRATEGY; anything unknown means legacy. */
