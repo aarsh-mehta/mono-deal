@@ -288,8 +288,21 @@ function connect(url) {
  * must reach the room within about 60 s of this returning: the staging seat
  * is only held that long (SEAT_HOLD_MS in the websocket handler) before the
  * server drops it. Pass `settings: { turnTimer: 0 }` for no clock at all.
+ *
+ * `start: false` stops at the waiting room (the bots seated, no START_GAME;
+ * `devSetup` does not run), and `isPublic: true` lists the room on the public
+ * games screen (only while its host is connected: `keepOpen: true` leaves the
+ * staging socket open, and the result's `close()` shuts it). Open a room with
+ * `openGame(..., { route: 'room' })`.
  */
-async function stageGame({ bots, devSetup, settings } = {}) {
+async function stageGame({
+  bots,
+  devSetup,
+  settings,
+  start = true,
+  isPublic = false,
+  keepOpen = false,
+} = {}) {
   if (!Number.isInteger(bots) || bots < 1) {
     throw new Error('stageGame needs bots >= 1; a game needs at least two players');
   }
@@ -303,6 +316,7 @@ async function stageGame({ bots, devSetup, settings } = {}) {
   const { roomCode } = await created.json();
 
   const conn = await connect(`${CLIENT_URL.replace('http', 'ws')}/ws`);
+  let leaveOpen = false;
   try {
     const isStateUpdate = (m) => m.type === 'GAME_STATE_UPDATE';
 
@@ -318,11 +332,15 @@ async function stageGame({ bots, devSetup, settings } = {}) {
       await seated;
     }
 
-    const started = waitForState(conn, (s) => s.phase === 'playing', 'the game to start');
-    conn.post({ type: 'START_GAME' });
-    await started;
+    if (isPublic) conn.post({ type: 'SET_ROOM_VISIBILITY', payload: { isPublic: true } });
 
-    if (devSetup) {
+    if (start) {
+      const started = waitForState(conn, (s) => s.phase === 'playing', 'the game to start');
+      conn.post({ type: 'START_GAME' });
+      await started;
+    }
+
+    if (start && devSetup) {
       const send = (message) => {
         const aimed =
           message.type.startsWith('DEV_') && message.payload?.targetPlayerId === undefined
@@ -340,10 +358,12 @@ async function stageGame({ bots, devSetup, settings } = {}) {
       await devSetup(send, () => conn.state);
     }
 
-    return { roomCode, playerId, playerName: PLAYER_NAME };
+    // A public room is listed only while its host is connected.
+    leaveOpen = keepOpen;
+    return { roomCode, playerId, playerName: PLAYER_NAME, close: () => conn.close() };
   } finally {
     // The seat is held for a minute once this closes; openGame takes it back.
-    conn.close();
+    if (!leaveOpen) conn.close();
   }
 }
 
@@ -362,10 +382,25 @@ async function waitForState(conn, test, what) {
  * Open `staged` (from `stageGame`) in a fresh browser context at `viewport`
  * ({ width, height }) and wait until the staging player's hand has rendered.
  * Resolves to the page; `page.context().close()` tears the context down.
+ *
+ * `options` (optional):
+ *   - `contextOptions`: merged over the context defaults, e.g. a Playwright
+ *     device descriptor's `deviceScaleFactor`, `isMobile` and `hasTouch` to
+ *     emulate a phone (there is no WebKit here, so iOS is emulated in
+ *     Chromium; see mobile.cjs).
+ *   - `safeArea`: `{ top, bottom, left, right }` in CSS px, applied through
+ *     CDP as the page's env(safe-area-inset-*), as a notched iPhone reports.
+ *   - `route`: the screen to open, `'game'` (default, waits for the hand),
+ *     `'room'` (the waiting room) or any path starting with `/` (waits for
+ *     the page to settle; the seat is still the staged player's).
  */
-async function openGame(browser, staged, viewport = { width: 1280, height: 800 }) {
+async function openGame(browser, staged, viewport = { width: 1280, height: 800 }, options = {}) {
   const { roomCode, playerId, playerName } = staged;
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 1,
+    ...options.contextOptions,
+  });
 
   // On load the client re-joins from these credentials (README "Graceful
   // Updates"), so the seat staged above is reclaimed without any lobby UI.
@@ -391,7 +426,26 @@ async function openGame(browser, staged, viewport = { width: 1280, height: 800 }
   try {
     const page = await context.newPage();
     page.on('pageerror', (err) => console.warn(`[harness] page error: ${err.message}`));
-    await page.goto(`${CLIENT_URL}/game/${roomCode}`);
+    if (options.safeArea) {
+      const { top = 0, bottom = 0, left = 0, right = 0 } = options.safeArea;
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+        insets: { top, bottom, left, right },
+      });
+    }
+    const route = options.route || 'game';
+    const url = route.startsWith('/')
+      ? route
+      : route === 'room'
+        ? `/room/${roomCode}`
+        : `/game/${roomCode}`;
+    await page.goto(`${CLIENT_URL}${url}`);
+    if (route !== 'game') {
+      // Not a table: no hand to wait for. Let the entrance animation finish.
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForTimeout(900);
+      return page;
+    }
     // Rendered and finished fading in, so a screenshot or a drag that follows
     // does not catch the hand mid-entrance.
     await page.waitForFunction(
