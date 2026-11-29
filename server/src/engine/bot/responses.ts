@@ -17,17 +17,21 @@ import { buildView } from "./view.ts";
  * stopped, in evaluation points. Positive when the bot is the source and wants
  * it through; negative when the bot is the one it would hurt.
  */
-function throughMinusBlocked(
+export function throughMinusBlocked(
   engine: GameEngine,
   sim: GameState,
   botId: string,
   ctx: EvalContext,
 ): number {
   const through = cloneState(sim);
+  // The action may have been its source's last play; nothing about this decision
+  // should depend on that, so neither branch is allowed to end the turn.
+  through.turn!.cardsPlayed = 0;
   through.turn!.pendingAction!.justSayNoChain = undefined;
   withFixedRandom(() => resolveAccepted(engine, through, botId, ctx));
 
   const blocked = cloneState(sim);
+  blocked.turn!.cardsPlayed = 0;
   blocked.turn!.pendingAction = null;
   blocked.turn!.phase = TurnPhase.Play;
 

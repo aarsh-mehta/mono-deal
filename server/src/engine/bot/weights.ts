@@ -16,6 +16,8 @@ export const W = {
   partialSet: 6,
   /** Partial sets beyond the ones still needed to win. */
   extraPartialFactor: 0.3,
+  /** A property on the table is also cash-like cover for a debt, per million of face value. */
+  tableAsset: 1,
   /** A wildcard waiting unassigned. */
   unassignedCard: 0.5,
   /** A house / hotel on a complete set (also earns rent). */

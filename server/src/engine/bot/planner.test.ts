@@ -117,6 +117,17 @@ describe("planTurn", () => {
     }
   });
 
+  it("puts spare properties on the table once its sets are done and only the money goal is left", async () => {
+    // Sets done, no use for another Red or Green: a property on the table can still pay a debt, one in hand cannot.
+    const t = makeTable({ settings: { setsToWin: 2, moneyGoal: 30, allowDuplicateSets: false } });
+    giveSet(t.me, C.Red);
+    giveSet(t.me, C.Green);
+    bank(t.me, 5);
+    t.me.hand = [C.Red, C.Red, C.Green, C.Green, C.Red].map(card.prop);
+    const p = await plan(t);
+    expect(p.steps.filter((s) => s.op === "property").length).toBeGreaterThanOrEqual(1);
+  });
+
   it("plays a held Rent card with a matching set instead of hoarding it", async () => {
     const t = makeTable();
     giveSet(t.me, C.Red, 2);

@@ -104,6 +104,9 @@ function winProgress(state: GameState, p: Player, ctx: EvalContext): number {
       v += (i < need ? W.completeSet : W.extraComplete) * colorWeight(s.color);
     });
   for (const s of p.properties) {
+    // Every property on the table can pay a debt, so it is worth its face value
+    // whether or not it helps a set; in hand it could not (and is worth less).
+    for (const c of s.cards) v += W.tableAsset * c.value;
     if (s.color === PropertyColor.Unassigned) {
       v += s.cards.length * W.unassignedCard;
     } else if (isSetComplete(s)) {

@@ -5,7 +5,7 @@ import {
   TurnPhase,
 } from "../../models/types.ts";
 import { LegacyBot } from "./legacy.ts";
-import { PlannerBot, MAX_FREE_MOVES_PER_TURN } from "./planner-bot.ts";
+import { PlannerBot, MAX_FREE_MOVES_PER_TURN, botStats } from "./planner-bot.ts";
 import { PlanTimeout, planTurn, type Plan } from "./planner.ts";
 import type { Step } from "./candidates.ts";
 import { card, giveSet, makeTable } from "./test-helpers.ts";
@@ -110,15 +110,24 @@ describe("PlannerBot.playTurnAsync", () => {
   });
 
   it("falls back to legacy when planning throws or times out, and the turn still ends", async () => {
-    for (const error of [new Error("boom"), new PlanTimeout(400)]) {
-      const t = makeTable();
-      t.me.hand = [card.money(1)];
-      const plan: typeof planTurn = async () => {
-        throw error;
-      };
-      await new PlannerBot(t.engine, { plan, legacy: new LegacyBot(t.engine) }).playTurnAsync(t.state, t.me.id);
-      expect(t.me.bank).toHaveLength(1);
-      expect(turnPassedFrom(t)).toBe(true);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const error of [new Error("boom"), new PlanTimeout(400)]) {
+        const before = botStats.fallbacks;
+        const t = makeTable();
+        t.me.hand = [card.money(1)];
+        const plan: typeof planTurn = async () => {
+          throw error;
+        };
+        await new PlannerBot(t.engine, { plan, legacy: new LegacyBot(t.engine) }).playTurnAsync(t.state, t.me.id);
+        expect(t.me.bank).toHaveLength(1);
+        expect(turnPassedFrom(t)).toBe(true);
+        // A fallback is never silent: it is counted and warned about once.
+        expect(botStats.fallbacks).toBe(before + 1);
+      }
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
     }
   });
 

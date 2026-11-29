@@ -15,6 +15,7 @@ describe("arena", () => {
     expect(first.meanTurns).toBeGreaterThan(0);
     expect(first.stalls).toBe(0);
     expect(first.exceptions).toBe(0);
+    expect(first.fallbacks).toBe(0);
     expect(first.rejectedCandidates).toBeGreaterThanOrEqual(0);
     expect(first.decisionMs.max).toBeGreaterThanOrEqual(first.decisionMs.p90);
     expect(first.decisionMs.p90).toBeGreaterThanOrEqual(first.decisionMs.p50);

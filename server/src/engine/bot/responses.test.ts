@@ -5,7 +5,10 @@ import {
   TurnPhase,
   type PendingAction,
 } from "../../models/types.ts";
-import { pickWildcardColor, respondTo } from "./responses.ts";
+import { buildView } from "./view.ts";
+import { makeEvalContext } from "./evaluate.ts";
+import { toSimState } from "./sim.ts";
+import { pickWildcardColor, respondTo, throughMinusBlocked } from "./responses.ts";
 import { bank, card, giveSet, makeTable } from "./test-helpers.ts";
 
 type Table = ReturnType<typeof makeTable>;
@@ -142,6 +145,24 @@ describe("respondTo: Just Say No", () => {
     t.state.turn!.pendingAction!.respondedPlayerIds.push(t.others[1]!.id);
     answer(t, t.others[1]!.id); // already answered
     expect(t.others[1]!.bank).toHaveLength(1);
+  });
+});
+
+describe("the Just Say No stake", () => {
+  it("is the same whether or not the action was its source's last play", () => {
+    const stakeAt = (cardsPlayed: number) => {
+      const t = makeTable();
+      bank(t.others[0]!, 5, 5, 5);
+      t.others[0]!.hand = [card.action(CardType.JustSayNo)];
+      t.state.turn!.cardsPlayed = cardsPlayed;
+      pend(t, { type: "debtCollector", amount: 5 });
+      const bot = t.others[0]!;
+      const view = buildView(t.state, bot.id);
+      return throughMinusBlocked(t.engine, toSimState(view), bot.id, makeEvalContext(view));
+    };
+    // movesPerTurn is 3: the third play ends the source's turn and hands the bot a fresh draw.
+    expect(stakeAt(3)).toBeCloseTo(stakeAt(2), 6);
+    expect(stakeAt(1)).toBeCloseTo(stakeAt(2), 6);
   });
 });
 

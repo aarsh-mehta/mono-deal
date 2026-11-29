@@ -3,6 +3,7 @@ import { GameEngine } from "./game-engine.ts";
 import { BotPlayer } from "./bot.ts";
 import { createBotDriver } from "./bot-driver.ts";
 import type { BotStrategyName } from "./bot/types.ts";
+import { botStats } from "./bot/planner-bot.ts";
 import {
   CardType,
   GamePhase,
@@ -473,7 +474,10 @@ describe("bot driver", () => {
     settingsFor: (rng: () => number) => GameSettings,
   ) {
     const errors = quiet("error");
+    quiet("warn");
+    const fallbacksBefore = botStats.fallbacks;
     const failures: string[] = [];
+    const unfinished: GameSettings[] = [];
     let finished = 0;
     const biggest: number[] = [];
     for (let seed = 1; seed <= seeds; seed++) {
@@ -496,19 +500,30 @@ describe("bot driver", () => {
         }
         standInAct(game, engine, bot, humanId);
       }
+      if (game.phase !== GamePhase.Finished) unfinished.push(game.settings);
       biggest.push(
         Math.max(...game.players.map((p) => p.properties.filter((s) => isSetComplete(s)).length)),
       );
     }
-    return { failures, finished, biggest, errors: errors.mock.calls.length };
+    return {
+      failures,
+      finished,
+      unfinished,
+      biggest,
+      errors: errors.mock.calls.length,
+      fallbacks: botStats.fallbacks - fallbacksBefore,
+    };
   }
 
   it("planner stress: games across the settings region finish without a stall or an error", async () => {
     const SEEDS = 24;
-    const { failures, finished, errors } = await playGames(SEEDS, 400, regionSettings);
+    const { failures, unfinished, errors, fallbacks } = await playGames(SEEDS, 400, regionSettings);
     expect(failures).toEqual([]);
     expect(errors).toBe(0);
-    expect(finished).toBeGreaterThanOrEqual(SEEDS * 0.8);
+    expect(fallbacks).toBe(0);
+    // A 60M bank out of a single deck cannot be reached against bots that
+    // hoard (the old bot fails the same games); every other game must finish.
+    expect(unfinished.filter((s) => !(s.moneyGoal >= 60 && s.deckCount === 1))).toEqual([]);
   }, 180_000);
 
   it("an unreachable money goal does not stall, and the bots keep building sets", async () => {
@@ -518,9 +533,10 @@ describe("bot driver", () => {
       setsToWin: 5,
       deckCount: 1,
     });
-    const { failures, biggest, errors } = await playGames(12, 300, unreachable);
+    const { failures, biggest, errors, fallbacks } = await playGames(12, 300, unreachable);
     expect(failures).toEqual([]);
     expect(errors).toBe(0);
+    expect(fallbacks).toBe(0);
     expect(biggest.reduce((n, x) => n + x, 0) / biggest.length).toBeGreaterThanOrEqual(2);
   }, 180_000);
 });

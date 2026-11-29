@@ -8,7 +8,7 @@ import {
 import { createBotDriver } from "../bot-driver.ts";
 import { GameEngine } from "../game-engine.ts";
 import { LegacyBot } from "./legacy.ts";
-import { PlannerBot } from "./planner-bot.ts";
+import { PlannerBot, botStats } from "./planner-bot.ts";
 import { planTurn } from "./planner.ts";
 import { simStats } from "./simulate.ts";
 import { seeded } from "./test-helpers.ts";
@@ -20,6 +20,10 @@ export interface ArenaOptions {
   seed: number;
   /** Settings for every game, or "matrix" to draw them from the settings region per game. */
   settings?: Partial<GameSettings> | "matrix";
+  /** Called with each game after it ends or is stopped, for diagnosing a stall. */
+  inspect?: (game: GameState, plannerId: string | undefined) => void;
+  /** Index of the first game (default 0), to replay one game of a longer run. */
+  first?: number;
   /** Everybody plays the old bot (no planner), to see how it fares under the same settings. */
   allLegacy?: boolean;
   /** Bot moves in one game before it is stopped and counted as a stall (default 3000; a game is about 200). */
@@ -41,6 +45,8 @@ export interface ArenaResult {
   stalledGames: { game: number; settings: Partial<GameSettings> }[];
   /** Errors the bot driver logged. */
   exceptions: number;
+  /** Times the planner gave up and the old bot played for it (should be 0). */
+  fallbacks: number;
   rejectedCandidates: number;
   decisionMs: { p50: number; p90: number; max: number };
 }
@@ -114,13 +120,16 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
   };
   const decisionTimes: number[] = [];
   const rejectedBefore = simStats.rejected;
+  const fallbacksBefore = botStats.fallbacks;
+  const realWarn = console.warn;
+  console.warn = () => {};
   let plannerWins = 0;
   let finished = 0;
   const stalledGames: ArenaResult["stalledGames"] = [];
   let turns = 0;
 
   try {
-    for (let g = 0; g < options.games; g++) {
+    for (let g = options.first ?? 0; g < (options.first ?? 0) + options.games; g++) {
       const rng = seeded(options.seed * 100_003 + g);
       Math.random = rng;
       const engine = new GameEngine();
@@ -169,6 +178,7 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
 
       await driver.check(code);
       await driver.idle(code);
+      options.inspect?.(game, [...strategies].find(([, s]) => s === planner)?.[0]);
       if (game.phase === GamePhase.Finished && game.winner) {
         finished++;
         if (game.winner === [...strategies].find(([, s]) => s === planner)?.[0]) plannerWins++;
@@ -179,6 +189,7 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
   } finally {
     Math.random = realRandom;
     console.error = realError;
+    console.warn = realWarn;
   }
 
   return {
@@ -191,6 +202,7 @@ export async function runArena(options: ArenaOptions): Promise<ArenaResult> {
     stalls: stalledGames.length,
     stalledGames,
     exceptions,
+    fallbacks: botStats.fallbacks - fallbacksBefore,
     rejectedCandidates: simStats.rejected - rejectedBefore,
     decisionMs: {
       p50: quantile(decisionTimes, 0.5),

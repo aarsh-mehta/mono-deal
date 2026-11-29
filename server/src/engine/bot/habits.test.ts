@@ -88,8 +88,9 @@ describe("sensible bot habits", () => {
     const t = makeTable({ settings: { setsToWin: 1, moneyGoal: 30 } });
     giveSet(t.me, C.Red);
     bank(t.me, 10);
-    t.me.hand = [card.money(5), card.money(3), card.money(2), card.prop(C.Brown)];
+    t.me.hand = [card.money(5), card.money(4), card.money(3), card.prop(C.Brown)];
     await playAndWatch(t);
-    expect(t.me.bank.reduce((n, c) => n + c.value, 0)).toBe(20);
+    // The old bot plays the property first and banks only 5 and 4 (19M).
+    expect(t.me.bank.reduce((n, c) => n + c.value, 0)).toBe(22);
   });
 });

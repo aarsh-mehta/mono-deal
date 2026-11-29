@@ -17,6 +17,14 @@ import { cloneState, positionHash, toSimState } from "./sim.ts";
 import type { BotStrategy } from "./types.ts";
 import { buildView } from "./view.ts";
 
+/** How often the planner gave up and the old bot took over; the arena and stress tests assert it stays 0. */
+export const botStats = { fallbacks: 0 };
+
+function noteFallback(what: string, error: unknown): void {
+  botStats.fallbacks++;
+  console.warn(`[bot] planner fell back to the old bot (${what}): ${String(error)}`);
+}
+
 /** Wildcard flips and building moves the bot may make in one turn. */
 export const MAX_FREE_MOVES_PER_TURN = 4;
 /** Plans made in one call: a plan after each Pass Go or surprise. */
@@ -62,7 +70,7 @@ export class PlannerBot implements BotStrategy {
       await this.playPlans(state, botId, onStateChange);
     } catch (error) {
       // A planning error or timeout must never leave the table waiting.
-      if (process.env.DEBUG_BOT === "1") console.log(`[bot] ${player.name}: falling back to legacy (${String(error)})`);
+      noteFallback("turn", error);
       await this.legacy.playTurnAsync(state, botId, onStateChange);
     }
   }
@@ -138,7 +146,8 @@ export class PlannerBot implements BotStrategy {
   respondToAction(state: GameState, botId: string): void {
     try {
       respondTo(this.engine, state, botId);
-    } catch {
+    } catch (error) {
+      noteFallback("answer", error);
       this.legacy.respondToAction(state, botId);
     }
   }
@@ -150,7 +159,8 @@ export class PlannerBot implements BotStrategy {
   ): PropertyColor {
     try {
       return pickWildcardColor(this.engine, state, botId, assignment);
-    } catch {
+    } catch (error) {
+      noteFallback("wildcard colour", error);
       return this.legacy.chooseWildcardColor(state, botId, assignment);
     }
   }
