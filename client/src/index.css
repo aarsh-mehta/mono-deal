@@ -372,6 +372,18 @@ html:lang(ur) body {
    Base + legacy
    ============================================================ */
 
+:root {
+  /* The body is padded by the safe-area insets (below), so a surface that
+     fills "the screen" inside it must be that much shorter than the viewport:
+     100dvh minus --safe-y. A full 100dvh child would make the body 100dvh
+     plus the insets tall and the page would scroll by exactly that much
+     (about 96px on a notched iPhone). 0 where there are no insets, so
+     desktop and most Android phones are unaffected. */
+  --safe-y: calc(
+    env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px)
+  );
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -389,9 +401,20 @@ body {
   padding-right: env(safe-area-inset-right);
 }
 
+/* The body's content box is 100dvh - --safe-y; fill exactly that. */
 #root {
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: calc(100vh - var(--safe-y));
+  min-height: calc(100dvh - var(--safe-y));
+}
+
+/* The app's outer wrapper (App.tsx): pushed down by the maintenance banner
+   (--notice-height) and at least as tall as the body's content box. The
+   screens inside give up the banner's height (see below), so the two add up
+   to the content box and nothing overflows. */
+.app-shell {
+  padding-top: var(--notice-height, 0px);
+  min-height: calc(100vh - var(--safe-y));
+  min-height: calc(100dvh - var(--safe-y));
 }
 
 /* ============================================================
@@ -406,14 +429,16 @@ body {
    ============================================================ */
 /* --notice-height is 0 unless the maintenance banner is up, in which case it
    is the bar's measured height. Every full-screen surface gives up that much
-   room rather than being pushed off the bottom of the viewport. */
+   room rather than being pushed off the bottom of the viewport. They also
+   give up --safe-y, the safe-area insets the body pads (defined above). */
 .h-dynamic-screen {
-  height: calc(100vh - var(--notice-height, 0px)); /* fallback: no dvh */
-  height: calc(100dvh - var(--notice-height, 0px));
+  /* fallback: no dvh */
+  height: calc(100vh - var(--notice-height, 0px) - var(--safe-y));
+  height: calc(100dvh - var(--notice-height, 0px) - var(--safe-y));
 }
 .min-h-dynamic-screen {
-  min-height: calc(100vh - var(--notice-height, 0px));
-  min-height: calc(100dvh - var(--notice-height, 0px));
+  min-height: calc(100vh - var(--notice-height, 0px) - var(--safe-y));
+  min-height: calc(100dvh - var(--notice-height, 0px) - var(--safe-y));
 }
 
 /* Corner chrome (rules, settings, music) is fixed to the viewport, so unlike

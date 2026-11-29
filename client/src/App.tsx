@@ -546,13 +546,7 @@ function AppMain() {
   };
 
   return (
-    <div
-      className="min-h-screen"
-      style={{
-        paddingTop: "var(--notice-height, 0px)",
-        minHeight: "calc(100vh - var(--notice-height, 0px))",
-      }}
-    >
+    <div className="app-shell">
       <AnimatePresence>
         {notice && (
           <MaintenanceBanner notice={notice} clockOffset={clockOffset} />
@@ -815,7 +809,7 @@ function ReconnectingScreen() {
   const { t } = useI18n();
   return (
     <div
-      className="min-h-screen flex items-center justify-center"
+      className="min-h-dynamic-screen flex items-center justify-center"
       style={{ background: "var(--bg-primary, #1a1412)" }}
     >
       <div className="text-center">
