@@ -700,3 +700,69 @@ describe("the plays a turn allows", () => {
     expect(state.turn!.cardsPlayed).toBe(0);
   });
 });
+
+describe("the hand limit", () => {
+  function overLimitBy(excess: number, settings = {}) {
+    const t = table(2, 0, { maxHandSize: 7, ...settings });
+    t.owner.hand = Array.from({ length: 7 + excess }, () => money(1));
+    return t;
+  }
+
+  it("discards down to the limit", () => {
+    const { engine, state, owner } = overLimitBy(2);
+
+    engine.discardCards(state, owner.id, owner.hand.slice(0, 2).map((c) => c.id));
+
+    expect(owner.hand).toHaveLength(7);
+    expect(state.discardPile).toHaveLength(2);
+  });
+
+  it("refuses to throw away more than the excess, and loses nothing", () => {
+    const { engine, state, owner } = overLimitBy(1);
+    const before = structuredClone(state);
+
+    expect(() =>
+      engine.discardCards(state, owner.id, owner.hand.slice(0, 2).map((c) => c.id)),
+    ).toThrow("only have to discard down to 7 cards");
+
+    expect(state).toEqual(before);
+  });
+
+  it("treats a second discard on a hand already at the limit as late, not wrong", () => {
+    const { engine, state, owner } = overLimitBy(1);
+    const [first, second] = owner.hand as [Card, Card];
+    engine.discardCards(state, owner.id, [first.id]);
+
+    // The second tap was on its way before the screen heard the first had worked.
+    expect(() => engine.discardCards(state, owner.id, [second.id])).toThrow(
+      "already within the limit",
+    );
+    expect(() => engine.discardCards(state, owner.id, [first.id])).toThrow(
+      "already played",
+    );
+
+    expect(owner.hand).toHaveLength(7);
+    expect(owner.hand).toContain(second);
+  });
+
+  it("there is nothing to discard in a room with no hand limit", () => {
+    const { engine, state, owner } = overLimitBy(3, { maxHandSize: 999 });
+
+    expect(() => engine.discardCards(state, owner.id, [owner.hand[0]!.id])).toThrow(
+      "already within the limit",
+    );
+
+    expect(owner.hand).toHaveLength(10);
+  });
+
+  it("is not done while the table waits on an answer", () => {
+    const { engine, state, owner } = overLimitBy(2);
+    const rent = withRent(owner);
+    playRent(engine, state, owner, rent);
+    expect(state.turn!.pendingAction).not.toBeNull();
+
+    expect(() => engine.discardCards(state, owner.id, [owner.hand[0]!.id])).toThrow(
+      "Must resolve pending action first",
+    );
+  });
+});

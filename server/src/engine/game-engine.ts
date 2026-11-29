@@ -906,13 +906,38 @@ export class GameEngine {
     this.startTurn(state);
   }
 
+  /**
+   * Discard down to the hand limit, and no further. The hand limit is the only
+   * reason to discard, so a request that goes past it (a second tap on a hand
+   * that is already down to the limit) is refused whole rather than quietly
+   * throwing good cards away. Checked before anything is touched.
+   */
   discardCards(state: GameState, playerId: string, cardIds: string[]): void {
     this.assertCurrentPlayer(state, playerId);
+    const turn = this.getTurn(state);
+    if (turn.phase === TurnPhase.ActionPending) {
+      throw new Error("Must resolve pending action first");
+    }
     const player = this.getPlayer(state, playerId);
 
-    for (const cardId of cardIds) {
+    const ids = [...new Set(cardIds)];
+    for (const cardId of ids) {
+      if (!player.hand.some((c) => c.id === cardId)) {
+        throw this.missingFromHand(state, player, cardId);
+      }
+    }
+    const maxHand = state.settings.maxHandSize;
+    const excess = maxHand === 999 ? 0 : player.hand.length - maxHand;
+    if (ids.length > 0 && excess <= 0) {
+      // Already down to the limit: the second tap of a discard that worked.
+      throw new StaleRequestError("Your hand is already within the limit");
+    }
+    if (ids.length > excess) {
+      throw new Error(`You only have to discard down to ${maxHand} cards`);
+    }
+
+    for (const cardId of ids) {
       const idx = player.hand.findIndex((c) => c.id === cardId);
-      if (idx === -1) throw this.missingFromHand(state, player, cardId);
       const [card] = player.hand.splice(idx, 1);
       state.discardPile.push(card!);
     }
