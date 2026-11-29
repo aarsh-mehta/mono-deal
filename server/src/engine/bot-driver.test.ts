@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, spyOn, type Mock } from "bun:test";
 import { GameEngine } from "./game-engine.ts";
 import { BotPlayer } from "./bot.ts";
 import { createBotDriver } from "./bot-driver.ts";
+import type { BotStrategyName } from "./bot/types.ts";
 import {
   CardType,
   GamePhase,
@@ -154,9 +155,9 @@ function describeState(game: GameState): string {
   });
 }
 
-function setupGame(rng: () => number) {
+function setupGame(rng: () => number, strategy: BotStrategyName = "legacy") {
   const engine = new GameEngine();
-  const bot = new BotPlayer(engine);
+  const bot = new BotPlayer(engine, { strategy });
   const code = "STRESS";
   const game = engine.createGame(code);
   game.settings = randomSettings(rng);
@@ -189,10 +190,11 @@ function tableGame(
   overrides: Partial<Parameters<typeof createBotDriver>[0]> = {},
   settings: Partial<GameSettings> = {},
   seed = 7,
+  strategy: BotStrategyName = "legacy",
 ) {
   Math.random = mulberry32(seed);
   const engine = new GameEngine();
-  const bot = new BotPlayer(engine);
+  const bot = new BotPlayer(engine, { strategy });
   const code = "TABLE";
   const game = engine.createGame(code);
   game.settings = {

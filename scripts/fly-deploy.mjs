@@ -19,6 +19,7 @@
 //   FLY_APP         app name                      (default monodeal-game)
 //   FLY_REGION      region of the machine/volume   (default iad)
 //   GAME_REPO       GitHub "owner/name" to run     (default aarsh-mehta/mono-deal)
+//   BOT_STRATEGY    "planner" (default) or "legacy" to roll the bots back
 
 const APP = process.env.FLY_APP ?? "monodeal-game";
 const REGION = process.env.FLY_REGION ?? "iad";
@@ -57,6 +58,8 @@ function machineConfig(volumeId) {
       ROOM_SNAPSHOT_PATH: "/data/rooms.json",
       NOTICE_PATH: "/data/notice.json",
       ANALYTICS_ENABLED: "false",
+      // "legacy" rolls the bots back to the old rule list; anything else is the planner.
+      BOT_STRATEGY: process.env.BOT_STRATEGY ?? "planner",
       APP_SHA: sha,
       SOURCE_URL: `https://codeload.github.com/${REPO}/tar.gz/${sha}`,
     },

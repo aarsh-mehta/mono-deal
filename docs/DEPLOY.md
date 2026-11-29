@@ -38,7 +38,10 @@ and point the script at it (existing rooms are lost, they are not meant to
 outlive a deploy by more than a snapshot).
 
 Optional server settings are the environment variables in the README
-("Configuration"), set in `machineConfig()` in the script. `ADMIN_TOKEN` is not
+("Configuration"), set in `machineConfig()` in the script. To roll the bots back
+to the old rule-list player without changing code, deploy with
+`BOT_STRATEGY=legacy` in the environment of the deploy command; the default is
+the planner. `ADMIN_TOKEN` is not
 set, so the maintenance-notice endpoints stay off.
 
 ## Website (Vercel)

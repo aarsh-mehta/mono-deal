@@ -14,9 +14,13 @@ const registry: Record<BotStrategyName, (engine: GameEngine) => BotStrategy> = {
   planner: (engine) => new PlannerBot(engine),
 };
 
-/** A name from an option or BOT_STRATEGY; anything unknown means legacy. */
+/**
+ * A name from an option or BOT_STRATEGY. Unset means the planner; a value that
+ * is not a strategy (a typo) means legacy, the safe one.
+ */
 function resolveStrategyName(requested?: string): BotStrategyName {
   const name = requested ?? process.env.BOT_STRATEGY;
+  if (!name) return "planner";
   return name === "planner" ? "planner" : "legacy";
 }
 
