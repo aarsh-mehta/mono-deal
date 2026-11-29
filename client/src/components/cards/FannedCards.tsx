@@ -554,6 +554,37 @@ export function DragPeekHand({
   const [liftActive, setLiftActive] = useState(false);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
 
+  // Cards dropped on a zone, faded out where the finger let go, waiting for
+  // the state update that takes them out of the hand. If one is still here
+  // after DROP_RESTORE_MS (the play was refused) it comes back to its slot.
+  const DROP_RESTORE_MS = 2000;
+  const pendingDrops = useRef(
+    new Map<HTMLElement, { fade: Animation | null; timer: ReturnType<typeof setTimeout> }>(),
+  );
+  // The transform React rendered for a card. React writes a style value
+  // only when it changes, and the lifted card's slot transform is the same
+  // string before and after the lift, so anything that overwrites it inline
+  // must put this back itself.
+  const slotTransform = (el: HTMLElement) => el.dataset.slotTransform ?? "";
+  const restoreDropped = (el: HTMLElement) => {
+    const pending = pendingDrops.current.get(el);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.fade?.cancel();
+    pendingDrops.current.delete(el);
+    el.style.opacity = "";
+    el.style.pointerEvents = "";
+    el.style.transition = "";
+    el.style.transform = slotTransform(el);
+  };
+  useEffect(() => {
+    const pending = pendingDrops.current;
+    return () => {
+      pending.forEach(({ timer }) => clearTimeout(timer));
+      pending.clear();
+    };
+  }, []);
+
   const setActiveZone = (next: HTMLElement | null) => {
     const cur = swipeRef.current?.activeZone ?? null;
     setActiveDropZone(cur, next);
@@ -578,6 +609,8 @@ export function DragPeekHand({
   const onCardTouchStart = (e: React.TouchEvent, i: number) => {
     const t = e.touches[0];
     if (!t) return;
+    const touched = cardRefs.current[i];
+    if (touched) restoreDropped(touched);
     swipeRef.current = {
       idx: i,
       startX: t.clientX,
@@ -648,11 +681,28 @@ export function DragPeekHand({
       const py = t?.clientY ?? s.startY + s.dy;
       const zone = findDropZoneAt(px, py);
       setActiveZone(null);
-      // Reset the DOM element's inline style so CSS transition takes over
       const el = cardRefs.current[s.idx];
       if (el) {
-        el.style.transform = "";
-        el.style.transition = "";
+        if (zone) {
+          // Dropped: fade out where it was let go instead of flying back
+          // into the hand while the play is on its way to the server. It
+          // must not catch taps meant for the table while it is invisible.
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          const fade =
+            typeof el.animate === "function"
+              ? el.animate([{ opacity: 1 }, { opacity: 0 }], {
+                  duration: 120,
+                  easing: "ease-out",
+                })
+              : null;
+          const timer = setTimeout(() => restoreDropped(el), DROP_RESTORE_MS);
+          pendingDrops.current.set(el, { fade, timer });
+        } else {
+          // Not dropped: back to its slot (the CSS transition animates it).
+          el.style.transition = "";
+          el.style.transform = slotTransform(el);
+        }
       }
       if (zone) {
         const item = items[s.idx];
@@ -717,6 +767,7 @@ export function DragPeekHand({
           // heavy shadow. Position is handled by direct DOM mutation in
           // touchmove for performance — no React re-render per frame.
           const isLifted = liftActive && swipeRef.current?.idx === i;
+          const transform = `translateX(calc(-50% + ${x}px)) translateY(${y}px) rotate(${isLifted ? 0 : tilt + extraTilt}deg)`;
 
           return (
             <div
@@ -735,12 +786,13 @@ export function DragPeekHand({
                 }
               } : undefined}
               draggable={false}
+              data-slot-transform={transform}
               onClick={item.onClick}
               style={{
                 position: "absolute",
                 bottom: 0,
                 left: "50%",
-                transform: `translateX(calc(-50% + ${x}px)) translateY(${y}px) rotate(${isLifted ? 0 : tilt + extraTilt}deg)`,
+                transform,
                 transformOrigin: "bottom center",
                 zIndex: isLifted ? 200 : z,
                 transition: isLifted
