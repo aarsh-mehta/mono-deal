@@ -2,8 +2,6 @@ import { describe, it, expect } from "bun:test";
 import {
   CardType,
   PropertyColor as C,
-  type Card,
-  type GameState,
 } from "../../models/types.ts";
 import { createDeck } from "../deck.ts";
 import { buildView } from "./view.ts";
@@ -14,7 +12,7 @@ import {
   type Candidate,
   type Step,
 } from "./candidates.ts";
-import { card, giveSet, makeTable } from "./test-helpers.ts";
+import { card, dealCard, giveSet, makeTable } from "./test-helpers.ts";
 
 type Table = ReturnType<typeof makeTable>;
 
@@ -170,7 +168,7 @@ describe("generateCandidates", () => {
       const t = makeTable({ players: 2 + Math.floor(rng() * 3), settings: { wildcardFlipCountsAsMove: rng() < 0.5, requireHouseBeforeHotel: rng() < 0.5 } });
       const pile = createDeck(1).sort(() => rng() - 0.5);
       for (const p of t.state.players) {
-        for (const c of pile.splice(0, 10)) deal(p, c, p === t.me, rng);
+        for (const c of pile.splice(0, 10)) dealCard(p, c, p === t.me, rng);
       }
       const sim = toSimState(buildView(t.state, t.me.id));
       for (const cand of generateCandidates(sim, t.me.id)) {
@@ -182,22 +180,3 @@ describe("generateCandidates", () => {
     expect(tried).toBeGreaterThan(1000);
   });
 });
-
-/** Put a real card where a player would have it: tables, banks, or (for me) the hand. */
-function deal(p: GameState["players"][number], c: Card, isMe: boolean, rng: () => number): void {
-  if (c.type === CardType.Property || c.type === CardType.PropertyWildcard) {
-    const color = c.type === CardType.Property
-      ? c.colors![0]!
-      : c.colors!.filter((x) => x !== C.Unassigned)[Math.floor(rng() * (c.colors!.length - (c.colors!.includes(C.Unassigned) ? 1 : 0)))]!;
-    const open = p.properties.find((s) => s.color === color && s.cards.length < setSize(color));
-    if (open) open.cards.push(c);
-    else p.properties.push({ color, cards: [c], house: null, hotel: null });
-  } else if (isMe) {
-    p.hand.push(c);
-  } else if (c.type === CardType.Money || rng() < 0.5) {
-    p.bank.push(c);
-  }
-}
-function setSize(color: C): number {
-  return { brown: 2, lightBlue: 3, pink: 3, orange: 3, red: 3, yellow: 3, green: 3, darkBlue: 2, railroad: 4, utility: 2 }[color as string] ?? 3;
-}

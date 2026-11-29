@@ -31,7 +31,8 @@ export interface PlanOptions {
   softMs?: number;
   /** After this planning throws `PlanTimeout` (default 400). */
   hardMs?: number;
-  beamWidth?: number;
+  /** Positions kept after each step: one number, or one per depth (the last repeats). Default 5, 3, 2. */
+  beamWidth?: number | number[];
   /** Orders equally good plans by their labels (default alphabetical). */
   tieBreak?: (a: string, b: string) => number;
 }
@@ -70,7 +71,8 @@ export async function planTurn(
   const yieldFn = options.yieldFn ?? (() => new Promise<void>((r) => setImmediate(r)));
   const softMs = options.softMs ?? 150;
   const hardMs = options.hardMs ?? 400;
-  const beamWidth = options.beamWidth ?? 6;
+  const widths = [options.beamWidth ?? [5, 3, 2]].flat();
+  const beamWidth = (depth: number) => widths[Math.min(depth, widths.length) - 1]!;
   const tieBreak = options.tieBreak ?? ((a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0));
   const startedAt = now();
   let lastYield = startedAt;
@@ -157,7 +159,7 @@ export async function planTurn(
     if (children.length === 0) break;
 
     children.sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
-    frontier = children.slice(0, beamWidth);
+    frontier = children.slice(0, beamWidth(depth));
     if (reserveEmptyHand) {
       const emptied = (n: Node) =>
         n.state.players.find((p) => p.id === meId)!.hand.length === 0;

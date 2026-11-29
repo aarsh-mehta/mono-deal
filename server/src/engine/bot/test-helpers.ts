@@ -1,3 +1,4 @@
+import { createDeck } from "../deck.ts";
 import { GameEngine } from "../game-engine.ts";
 import {
   type Card,
@@ -130,5 +131,64 @@ export function makeTable(
     state,
     me,
     others: state.players.filter((p) => p !== me),
+  };
+}
+
+/** Put a real card where its holder would have it: tables, banks, or (for the bot) the hand. */
+export function dealCard(
+  p: Player,
+  c: Card,
+  isMe: boolean,
+  rng: () => number,
+): void {
+  if (c.type === CardType.Property || c.type === CardType.PropertyWildcard) {
+    const real = (c.colors ?? []).filter((x) => x !== PropertyColor.Unassigned);
+    const color =
+      c.type === CardType.Property
+        ? c.colors![0]!
+        : real[Math.floor(rng() * real.length)]!;
+    const open = p.properties.find(
+      (s) => s.color === color && s.cards.length < SET_SIZE[color],
+    );
+    if (open) open.cards.push(c);
+    else p.properties.push({ color, cards: [c], house: null, hotel: null });
+  } else if (isMe) {
+    p.hand.push(c);
+  } else if (c.type === CardType.Money || rng() < 0.5) {
+    p.bank.push(c);
+  } else {
+    p.hand.push(c);
+  }
+}
+
+/**
+ * Deal a mid-game position from the real deck(s): every player gets
+ * `perPlayer` cards placed by `dealCard`; what is left is the draw pile.
+ */
+export function dealRandom(
+  t: { state: GameState; me: Player },
+  rng: () => number,
+  perPlayer = 10,
+): void {
+  const pile = createDeck(t.state.settings.deckCount ?? 1)
+    .map((c) => ({ c, k: rng() }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.c);
+  for (const p of t.state.players) {
+    for (const c of pile.splice(0, perPlayer)) dealCard(p, c, p === t.me, rng);
+  }
+  t.state.deck = pile;
+  t.state.discardPile = [];
+}
+
+/** A small seeded random generator, so a failing case can be replayed. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = a;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }

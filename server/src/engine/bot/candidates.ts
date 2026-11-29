@@ -10,6 +10,7 @@ import {
   TurnPhase,
   isSetComplete,
   rentFor,
+  tableValue,
 } from "../../models/types.ts";
 import { cardSignature } from "../deck.ts";
 import type { GameEngine } from "../game-engine.ts";
@@ -151,6 +152,34 @@ function takeableCards(p: Player): Card[] {
   return out;
 }
 
+/** How many opponents, and how many of their cards, the generator looks at: the richest and the most useful. */
+const MAX_OPPONENTS = 3;
+const MAX_TARGET_CARDS = 3;
+const MAX_OWN_TRADES = 2;
+
+function tableWorth(p: Player): number {
+  return tableValue(p);
+}
+
+/** The opponents worth aiming at: the richest few (ties by id so the order is stable). */
+function richest(opponents: Player[]): Player[] {
+  return [...opponents]
+    .sort((a, b) => tableWorth(b) - tableWorth(a) || (a.id < b.id ? -1 : 1))
+    .slice(0, MAX_OPPONENTS);
+}
+
+/** How much the bot wants a property card: cards it already holds of its colours, then face value. */
+function wantFor(me: Player, c: Card): number {
+  const colors = (c.colors ?? []).filter((x) => x !== PropertyColor.Unassigned);
+  const held = Math.max(
+    0,
+    ...colors.map((color) =>
+      me.properties.filter((s) => s.color === color).reduce((n, s) => n + s.cards.length, 0),
+    ),
+  );
+  return held * 2 + c.value * 0.1;
+}
+
 function realColors(colors: PropertyColor[] | undefined): PropertyColor[] {
   return (colors ?? []).filter((c) => c !== PropertyColor.Unassigned);
 }
@@ -189,7 +218,14 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       hidden: steps.some(isHiddenStep),
     });
 
-  const opponents = distinctOpponents(state, meId);
+  const allOpponents = distinctOpponents(state, meId);
+  const opponents = richest(allOpponents);
+  const owned = new Set(me.properties.map((s) => s.color));
+  /** The few cards the bot would most want from a table / least mind giving up. */
+  const wanted = (cards: Card[]) =>
+    [...cards].sort((a, b) => wantFor(me, b) - wantFor(me, a) || (a.id < b.id ? -1 : 1)).slice(0, MAX_TARGET_CARDS);
+  const spare = (cards: Card[]) =>
+    [...cards].sort((a, b) => wantFor(me, a) - wantFor(me, b) || (a.id < b.id ? -1 : 1)).slice(0, MAX_OWN_TRADES);
   const hand = distinct(me.hand);
   const ofType = (...types: CardType[]) => hand.filter((c) => types.includes(c.type));
 
@@ -205,7 +241,11 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
     }
     for (const c of ofType(CardType.PropertyWildcard)) {
       const real = realColors(c.colors);
-      for (const color of real) {
+      const rainbow = (c.colors?.length ?? 0) > 2;
+      // A rainbow card goes where the bot already has cards (or stays unassigned).
+      const placeable =
+        rainbow && (owned.size > 0 || !flipCosts) ? real.filter((x) => owned.has(x)) : real;
+      for (const color of placeable) {
         add([{ op: "property", cardId: c.id, color }], `wildcard as ${color}`, 1);
       }
       if ((c.colors?.length ?? 0) > 2 && !flipCosts) {
@@ -222,7 +262,7 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       if (state.deck.length >= 2) action({ action: "passGo", cardId: c.id }, "pass go");
     }
     for (const c of ofType(CardType.Birthday)) {
-      if (opponents.length > 0 || state.players.some((p) => p.id !== meId && p.connected)) {
+      if (allOpponents.length > 0 || state.players.some((p) => p.id !== meId && p.connected)) {
         action({ action: "birthday", cardId: c.id }, "birthday");
       }
     }
@@ -233,15 +273,15 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
     }
     for (const c of ofType(CardType.SlyDeal)) {
       for (const o of opponents) {
-        for (const t of takeableCards(o)) {
+        for (const t of wanted(takeableCards(o))) {
           action({ action: "slyDeal", cardId: c.id, targetPlayerId: o.id, targetCardId: t.id }, `sly deal ${o.name} ${t.colors?.[0] ?? t.type}`);
         }
       }
     }
     for (const c of ofType(CardType.ForceDeal)) {
       for (const o of opponents) {
-        for (const mine of takeableCards(me)) {
-          for (const theirs of takeableCards(o)) {
+        for (const mine of spare(takeableCards(me))) {
+          for (const theirs of wanted(takeableCards(o))) {
             action(
               { action: "forceDeal", cardId: c.id, myCardId: mine.id, targetPlayerId: o.id, targetCardId: theirs.id },
               `forced deal ${mine.colors?.[0] ?? mine.type} for ${o.name}'s ${theirs.colors?.[0] ?? theirs.type}`,
@@ -319,7 +359,10 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       if (c.type !== CardType.PropertyWildcard) continue;
       const cost = flipCosts && set.color !== PropertyColor.Unassigned ? 1 : 0;
       if (cost > movesLeft) continue;
-      const options = realColors(c.colors).filter((color) => color !== set.color);
+      const rainbow = (c.colors?.length ?? 0) > 2;
+      const options = realColors(c.colors).filter(
+        (color) => color !== set.color && (!rainbow || owned.has(color)),
+      );
       for (const toColor of options) {
         add([{ op: "rearrange", cardId: c.id, toColor }], `flip wildcard to ${toColor}`, cost);
       }

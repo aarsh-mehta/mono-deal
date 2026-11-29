@@ -24,19 +24,26 @@ export interface EvalContext {
   avgUnseenValue: number;
   /** Unseen property cards and wildcards that could still join a colour. */
   outs: Map<PropertyColor, number>;
+  /** Unseen Just Say No, Deal Breaker and rent cards, counted once. */
+  jsnUnseen: number;
+  dealBreakersUnseen: number;
+  rentCardsUnseen: number;
 }
 
 const DEAL_BREAKER_SIG = cardSignature({ id: "", type: CardType.DealBreaker, value: 5 });
+const JSN_SIG = cardSignature({ id: "", type: CardType.JustSayNo, value: 4 });
 
 export function makeEvalContext(view: BotView): EvalContext {
   const unseen = unseenCounts(view);
   const outs = new Map<PropertyColor, number>();
   let total = 0;
   let value = 0;
+  let rentCards = 0;
   for (const [sig, n] of unseen) {
     total += n;
     value += signatureValue(sig) * n;
     const [type, , colors] = sig.split("|");
+    if (type === CardType.RentDual || type === CardType.RentWild) rentCards += n;
     if (type === CardType.Property || type === CardType.PropertyWildcard) {
       for (const color of (colors ?? "").split(",")) {
         if (color && color !== PropertyColor.Unassigned) {
@@ -50,6 +57,9 @@ export function makeEvalContext(view: BotView): EvalContext {
     unseenTotal: total,
     avgUnseenValue: total === 0 ? 0 : value / total,
     outs,
+    jsnUnseen: unseen.get(JSN_SIG) ?? 0,
+    dealBreakersUnseen: unseen.get(DEAL_BREAKER_SIG) ?? 0,
+    rentCardsUnseen: rentCards,
   };
 }
 
@@ -254,10 +264,8 @@ export function evaluate(
   if (!me) throw new Error(`Player ${meId} is not in this game`);
   const opponents = state.players.filter((p) => p.id !== meId && p.connected);
   const oppCards = opponents.reduce((n, o) => n + o.hand.length, 0);
-  const share = (sig: string) =>
-    ctx.unseenTotal === 0
-      ? 0
-      : Math.min(1, ((ctx.unseen.get(sig) ?? 0) * oppCards) / ctx.unseenTotal);
+  const share = (unseen: number) =>
+    ctx.unseenTotal === 0 ? 0 : Math.min(1, (unseen * oppCards) / ctx.unseenTotal);
 
   let v = winProgress(state, me, ctx) + moneyScore(state, me) + rentPower(me);
 
@@ -270,15 +278,8 @@ export function evaluate(
   }
 
   // Safety: complete sets a Deal Breaker could take, cash against the biggest rent.
-  v -= W.exposed * share(DEAL_BREAKER_SIG) * countedSets(state, me).length;
-  let rentCards = 0;
-  for (const [sig, n] of ctx.unseen) {
-    if (sig.startsWith(CardType.RentDual) || sig.startsWith(CardType.RentWild)) {
-      rentCards += n;
-    }
-  }
-  const pRent =
-    ctx.unseenTotal === 0 ? 0 : Math.min(1, (rentCards * oppCards) / ctx.unseenTotal);
+  v -= W.exposed * share(ctx.dealBreakersUnseen) * countedSets(state, me).length;
+  const pRent = share(ctx.rentCardsUnseen);
   const worstRent = Math.max(
     0,
     ...opponents.flatMap((o) =>

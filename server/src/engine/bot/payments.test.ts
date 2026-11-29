@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 import { CardType, PropertyColor as C, tableValue } from "../../models/types.ts";
 import { buildView } from "./view.ts";
 import { makeEvalContext } from "./evaluate.ts";
-import { choosePayment, payOnCopy } from "./payments.ts";
+import { choosePayment, estimatePayment, payOnCopy } from "./payments.ts";
 import { bank, card, giveSet, makeTable } from "./test-helpers.ts";
 
 type Table = ReturnType<typeof makeTable>;
@@ -103,5 +103,49 @@ describe("choosePayment", () => {
         for (const c of paid) expect(sum - c.value).toBeLessThan(amount);
       }
     }
+  });
+});
+
+describe("estimatePayment (how the bot models an opponent paying)", () => {
+  const estimate = (t: Table, amount: number) => estimatePayment(t.state, t.me.id, amount);
+
+  it("pays exact change, then the smallest overpay, from the bank first", () => {
+    const t = makeTable();
+    const [five, four] = bank(t.me, 5, 4);
+    giveSet(t.me, C.Brown, 1);
+    expect(estimate(t, 5)).toEqual([five!.id]);
+    expect(estimate(t, 3)).toEqual([four!.id]);
+  });
+
+  it("falls back to properties only when the bank cannot cover, cheapest incomplete first", () => {
+    const t = makeTable();
+    const [two] = bank(t.me, 2);
+    const brown = giveSet(t.me, C.Brown, 1)[0]!;
+    giveSet(t.me, C.DarkBlue, 1);
+    const ids = estimate(t, 3);
+    expect(new Set(ids)).toEqual(new Set([two!.id, brown.id]));
+  });
+
+  it("gives everything when it cannot cover", () => {
+    const t = makeTable();
+    const cash = bank(t.me, 1, 1);
+    expect(new Set(estimate(t, 9))).toEqual(new Set(cash.map((c) => c.id)));
+  });
+
+  it("is always accepted by the engine, in under a millisecond a call", () => {
+    const rng = mulberry32(5);
+    const colors = [C.Brown, C.Pink, C.Red, C.Green];
+    let spent = 0;
+    for (let n = 0; n < 200; n++) {
+      const t = makeTable({ players: 3 });
+      bank(t.me, ...Array.from({ length: Math.floor(rng() * 8) }, () => [1, 2, 3, 4, 5, 10][Math.floor(rng() * 6)]!));
+      for (let s = 0; s < Math.floor(rng() * 4); s++) giveSet(t.me, colors[Math.floor(rng() * colors.length)]!, 1 + Math.floor(rng() * 3));
+      const amount = 1 + Math.floor(rng() * 12);
+      const start = performance.now();
+      const ids = estimate(t, amount);
+      spent += performance.now() - start;
+      expect(() => payOnCopy(t.engine, t.state, t.me.id, t.others[0]!.id, ids, amount)).not.toThrow();
+    }
+    expect(spent / 200).toBeLessThan(1);
   });
 });

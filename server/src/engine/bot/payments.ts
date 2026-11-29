@@ -2,6 +2,7 @@ import {
   type Player,
   TurnPhase,
   type GameState,
+  isSetComplete,
 } from "../../models/types.ts";
 import { cardSignature } from "../deck.ts";
 import type { GameEngine } from "../game-engine.ts";
@@ -16,19 +17,22 @@ interface Asset {
   value: number;
   /** Assets with the same key are interchangeable. */
   key: string;
+  /** How readily a person gives it up: 0 bank, 1 incomplete-set property, 2 building, 3 complete-set property. */
+  rank: number;
 }
 
 /** Everything on the payer's table that can be handed over and is worth something. */
 function assetsOf(p: Player): Asset[] {
   const out: Asset[] = [];
-  for (const c of p.bank) out.push({ id: c.id, value: c.value, key: `b|${cardSignature(c)}` });
+  for (const c of p.bank) out.push({ id: c.id, value: c.value, key: `b|${cardSignature(c)}`, rank: 0 });
   for (const set of p.properties) {
     const where = `${set.color}|${set.cards.length}`;
+    const rank = isSetComplete(set) ? 3 : 1;
     for (const c of set.cards) {
-      out.push({ id: c.id, value: c.value, key: `p|${where}|${cardSignature(c)}` });
+      out.push({ id: c.id, value: c.value, key: `p|${where}|${cardSignature(c)}`, rank });
     }
-    if (set.house) out.push({ id: set.house.id, value: set.house.value, key: `h|${where}` });
-    if (set.hotel) out.push({ id: set.hotel.id, value: set.hotel.value, key: `H|${where}` });
+    if (set.house) out.push({ id: set.house.id, value: set.house.value, key: `h|${where}`, rank: 2 });
+    if (set.hotel) out.push({ id: set.hotel.id, value: set.hotel.value, key: `H|${where}`, rank: 2 });
   }
   return out.filter((a) => a.value > 0);
 }
@@ -167,4 +171,56 @@ export function choosePayment(
     if (better) best = { ids, cost, over: paid - amount };
   }
   return best!.ids;
+}
+
+/** The cheapest subset of `items` worth at least `need`: least overpay, then fewest cards. */
+function leastOverpay(items: Asset[], need: number): Asset[] {
+  const top = need + Math.max(...items.map((a) => a.value));
+  const best: (number[] | null)[] = new Array(top + 1).fill(null);
+  best[0] = [];
+  items.forEach((item, index) => {
+    for (let sum = top; sum >= item.value; sum--) {
+      const before = best[sum - item.value];
+      if (before && (!best[sum] || before.length + 1 < best[sum]!.length)) {
+        best[sum] = [...before, index];
+      }
+    }
+  });
+  for (let sum = need; sum <= top; sum++) {
+    if (best[sum]) return best[sum]!.map((i) => items[i]!);
+  }
+  return items;
+}
+
+/**
+ * A quick model of how someone pays, for working out what an opponent's answer
+ * to a move would be (the bot's own payments use `choosePayment`): the bank
+ * first, then properties of incomplete sets, then buildings, then complete
+ * sets, giving exact change or the smallest overpay at the first level that
+ * can cover it. Everything when the table cannot.
+ */
+export function estimatePayment(
+  state: GameState,
+  payerId: string,
+  amount: number,
+): string[] {
+  const payer = state.players.find((p) => p.id === payerId);
+  if (!payer || amount <= 0) return [];
+  const assets = assetsOf(payer);
+  if (assets.reduce((n, a) => n + a.value, 0) <= amount) return assets.map((a) => a.id);
+
+  const chosen: Asset[] = [];
+  let need = amount;
+  for (let rank = 0; rank <= 3 && need > 0; rank++) {
+    const level = assets.filter((a) => a.rank === rank);
+    const worth = level.reduce((n, a) => n + a.value, 0);
+    if (worth >= need) {
+      chosen.push(...leastOverpay(level, need));
+      need = 0;
+    } else {
+      chosen.push(...level);
+      need -= worth;
+    }
+  }
+  return chosen.map((a) => a.id);
 }

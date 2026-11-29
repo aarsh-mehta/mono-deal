@@ -11,6 +11,7 @@ import {
   type GameSettings,
   type GameState,
   type PendingAction,
+  isSetComplete,
 } from "../models/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -59,6 +60,23 @@ function randomSettings(rng: () => number): GameSettings {
     setsToWin: int(rng, 1, 3),
     moneyGoal: pick(rng, [0, 15, 30]),
     deckCount: int(rng, 1, 2),
+    requireHouseBeforeHotel: rng() < 0.5,
+    wildcardFlipCountsAsMove: rng() < 0.5,
+    allowDuplicateSets: rng() < 0.5,
+    botSpeed: "instant",
+    turnTimer: 0,
+  };
+}
+
+/** The settings a real game can finish under (see the bot design's settings region). */
+function regionSettings(rng: () => number): GameSettings {
+  return {
+    movesPerTurn: int(rng, 1, 5),
+    maxHandSize: pick(rng, [3, 7, 999]),
+    drawCardsPerTurn: int(rng, 1, 5),
+    setsToWin: int(rng, 1, 4),
+    moneyGoal: pick(rng, [0, 15, 30, 60]),
+    deckCount: int(rng, 1, 4),
     requireHouseBeforeHotel: rng() < 0.5,
     wildcardFlipCountsAsMove: rng() < 0.5,
     allowDuplicateSets: rng() < 0.5,
@@ -155,13 +173,17 @@ function describeState(game: GameState): string {
   });
 }
 
-function setupGame(rng: () => number, strategy: BotStrategyName = "legacy") {
+function setupGame(
+  rng: () => number,
+  strategy: BotStrategyName = "legacy",
+  options: { settings?: GameSettings; maxBots?: number } = {},
+) {
   const engine = new GameEngine();
   const bot = new BotPlayer(engine, { strategy });
   const code = "STRESS";
   const game = engine.createGame(code);
-  game.settings = randomSettings(rng);
-  const botCount = int(rng, 1, 3);
+  game.settings = options.settings ?? randomSettings(rng);
+  const botCount = int(rng, 1, options.maxBots ?? 3);
   const humanSeat = int(rng, 0, botCount);
   let humanId = "";
   for (let seat = 0; seat <= botCount; seat++) {
@@ -443,4 +465,62 @@ describe("bot driver", () => {
 
     expect(failures).toEqual([]);
   }, 60_000);
+
+  /** Plays seeded games with the planner and reports every way a game went wrong. */
+  async function playGames(
+    seeds: number,
+    maxRounds: number,
+    settingsFor: (rng: () => number) => GameSettings,
+  ) {
+    const errors = quiet("error");
+    const failures: string[] = [];
+    let finished = 0;
+    const biggest: number[] = [];
+    for (let seed = 1; seed <= seeds; seed++) {
+      const rng = mulberry32(seed);
+      Math.random = rng;
+      const { engine, bot, code, game, humanId, driver } = setupGame(rng, "planner", {
+        settings: settingsFor(rng),
+        maxBots: 5,
+      });
+      for (let round = 0; round < maxRounds; round++) {
+        await driver.check(code);
+        await driver.idle(code);
+        if (!noBotOwesAction(game)) {
+          failures.push(`seed ${seed} round ${round} state ${describeState(game)}`);
+          break;
+        }
+        if (game.phase === GamePhase.Finished) {
+          finished++;
+          break;
+        }
+        standInAct(game, engine, bot, humanId);
+      }
+      biggest.push(
+        Math.max(...game.players.map((p) => p.properties.filter((s) => isSetComplete(s)).length)),
+      );
+    }
+    return { failures, finished, biggest, errors: errors.mock.calls.length };
+  }
+
+  it("planner stress: games across the settings region finish without a stall or an error", async () => {
+    const SEEDS = 24;
+    const { failures, finished, errors } = await playGames(SEEDS, 400, regionSettings);
+    expect(failures).toEqual([]);
+    expect(errors).toBe(0);
+    expect(finished).toBeGreaterThanOrEqual(SEEDS * 0.8);
+  }, 180_000);
+
+  it("an unreachable money goal does not stall, and the bots keep building sets", async () => {
+    const unreachable = (rng: () => number): GameSettings => ({
+      ...regionSettings(rng),
+      moneyGoal: 150,
+      setsToWin: 5,
+      deckCount: 1,
+    });
+    const { failures, biggest, errors } = await playGames(12, 300, unreachable);
+    expect(failures).toEqual([]);
+    expect(errors).toBe(0);
+    expect(biggest.reduce((n, x) => n + x, 0) / biggest.length).toBeGreaterThanOrEqual(2);
+  }, 180_000);
 });

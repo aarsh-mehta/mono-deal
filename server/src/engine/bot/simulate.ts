@@ -8,9 +8,9 @@ import {
 import type { GameEngine } from "../game-engine.ts";
 import { applyStep, type Candidate } from "./candidates.ts";
 import { evaluate, type EvalContext } from "./evaluate.ts";
-import { choosePayment } from "./payments.ts";
+import { choosePayment, estimatePayment } from "./payments.ts";
 import { cloneState, withFixedRandom } from "./sim.ts";
-import { justSayNoOdds, type BotView } from "./view.ts";
+import { jsnOdds, type BotView } from "./view.ts";
 
 /** Counts what the engine refused from the generator; the arena reports it. */
 export const simStats = { rejected: 0 };
@@ -54,13 +54,18 @@ export function resolveAccepted(
   state: GameState,
   meId: string,
   ctx: EvalContext,
+  /** Opponents' payments are modelled quickly; the bot's own use the full solver. */
+  model: "exact" | "estimate" = "exact",
 ): void {
   const action = state.turn!.pendingAction!;
   const sourceId = action.sourcePlayerId;
   for (const targetId of [...action.targetPlayerIds]) {
     if (!state.turn?.pendingAction || action.respondedPlayerIds.includes(targetId)) continue;
     if (action.amount) {
-      const ids = choosePayment(engine, state, targetId, sourceId, action.amount, ctx);
+      const ids =
+        model === "exact"
+          ? choosePayment(engine, state, targetId, sourceId, action.amount, ctx)
+          : estimatePayment(state, targetId, action.amount);
       engine.respondPayWithCards(state, targetId, ids);
     } else {
       engine.respondAcceptAction(state, targetId);
@@ -109,7 +114,7 @@ export function applyCandidate(
   if (!pending || base.phase !== GamePhase.Playing) return [{ state: base, weight: 1 }];
 
   const accepted = cloneState(base);
-  withFixedRandom(() => resolveAccepted(engine, accepted, meId, ctx));
+  withFixedRandom(() => resolveAccepted(engine, accepted, meId, ctx, "estimate"));
 
   const targets = pending.targetPlayerIds.filter((id) =>
     view.opponents.some((o) => o.id === id),
@@ -117,7 +122,16 @@ export function applyCandidate(
   const p =
     targets.length === 0
       ? 0
-      : targets.reduce((n, id) => n + justSayNoOdds(view, id), 0) / targets.length;
+      : targets.reduce(
+          (n, id) =>
+            n +
+            jsnOdds(
+              ctx.unseenTotal,
+              ctx.jsnUnseen,
+              view.opponents.find((o) => o.id === id)!.handCount,
+            ),
+          0,
+        ) / targets.length;
   if (p <= 0) return [{ state: accepted, weight: 1 }];
 
   const blocked = base;

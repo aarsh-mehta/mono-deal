@@ -141,6 +141,8 @@ export function cardSignature(card: Card): string {
  * disturbing the id counter, so it is safe to call in the middle of a game.
  */
 export function deckSignatureCounts(copies: number): Map<string, number> {
+  const cached = signatureCache.get(copies);
+  if (cached) return new Map(cached);
   const savedId = nextId;
   const counts = new Map<string, number>();
   try {
@@ -151,8 +153,12 @@ export function deckSignatureCounts(copies: number): Map<string, number> {
   } finally {
     nextId = savedId;
   }
-  return counts;
+  signatureCache.set(copies, counts);
+  return new Map(counts);
 }
+
+/** Decks never change, so what one holds is worked out once per size. */
+const signatureCache = new Map<number, Map<string, number>>();
 
 export function shuffleDeck(cards: Card[]): Card[] {
   const shuffled = [...cards];
