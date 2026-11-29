@@ -105,8 +105,11 @@ export function applyCandidate(
     withFixedRandom(() => {
       for (const step of cand.steps) applyStep(engine, base, meId, step);
     });
-  } catch {
+  } catch (error) {
     simStats.rejected++;
+    if (process.env.DEBUG_BOT === "1") {
+      console.log(`[bot] the engine refused "${cand.label}": ${String(error)}`);
+    }
     return null;
   }
 

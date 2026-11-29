@@ -4,6 +4,7 @@ import {
   type GameState,
   type Player,
   type PlayActionPayload,
+  type PropertySet,
   CardType,
   GamePhase,
   PropertyColor,
@@ -221,6 +222,12 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
   const allOpponents = distinctOpponents(state, meId);
   const opponents = richest(allOpponents);
   const owned = new Set(me.properties.map((s) => s.color));
+  const firstCompleteSets = new Map<PropertyColor, PropertySet>();
+  for (const s of me.properties) {
+    if (isSetComplete(s) && !NO_BUILDINGS.has(s.color) && !firstCompleteSets.has(s.color)) {
+      firstCompleteSets.set(s.color, s);
+    }
+  }
   /** The few cards the bot would most want from a table / least mind giving up. */
   const wanted = (cards: Card[]) =>
     [...cards].sort((a, b) => wantFor(me, b) - wantFor(me, a) || (a.id < b.id ? -1 : 1)).slice(0, MAX_TARGET_CARDS);
@@ -302,17 +309,18 @@ export function generateCandidates(state: GameState, meId: string): Candidate[] 
       }
     }
     for (const c of ofType(CardType.House)) {
-      for (const color of new Set(me.properties.filter((s) => isSetComplete(s) && !s.house && !NO_BUILDINGS.has(s.color)).map((s) => s.color))) {
-        action({ action: "house", cardId: c.id, setColor: color }, `house on ${color}`);
+      // The engine builds on the first complete set of a colour, so that is the one that must qualify.
+      for (const color of firstCompleteSets.keys()) {
+        if (!firstCompleteSets.get(color)!.house) {
+          action({ action: "house", cardId: c.id, setColor: color }, `house on ${color}`);
+        }
       }
     }
     for (const c of ofType(CardType.Hotel)) {
-      for (const color of new Set(
-        me.properties
-          .filter((s) => isSetComplete(s) && !s.hotel && (s.house || !settings.requireHouseBeforeHotel) && !NO_BUILDINGS.has(s.color))
-          .map((s) => s.color),
-      )) {
-        action({ action: "hotel", cardId: c.id, setColor: color }, `hotel on ${color}`);
+      for (const [color, set] of firstCompleteSets) {
+        if (!set.hotel && (set.house || !settings.requireHouseBeforeHotel)) {
+          action({ action: "hotel", cardId: c.id, setColor: color }, `hotel on ${color}`);
+        }
       }
     }
 

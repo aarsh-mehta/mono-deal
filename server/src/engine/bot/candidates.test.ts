@@ -148,6 +148,16 @@ describe("generateCandidates", () => {
     expect(candidatesOf(t).some((c) => actions(c)[0] === "passGo")).toBe(true);
   });
 
+  it("does not offer a House the engine would put on a set that already has one", () => {
+    // Two complete Dark Blue sets, the first built up: the engine takes the first complete set of a colour.
+    const t = makeTable();
+    giveSet(t.me, C.DarkBlue);
+    t.me.properties[0]!.house = card.action(CardType.House);
+    giveSet(t.me, C.DarkBlue);
+    t.me.hand = [card.action(CardType.House)];
+    expect(candidatesOf(t).some((c) => actions(c)[0] === "house")).toBe(false);
+  });
+
   it("never plays a placeholder card", () => {
     const t = makeTable();
     t.me.hand = [card.money(1)];
