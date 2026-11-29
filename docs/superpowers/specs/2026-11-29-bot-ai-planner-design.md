@@ -111,8 +111,16 @@ houses and hotels (public); opponents' hand *sizes*; the discard pile (public);
 the deck's *size*; the settings. It also knows the game's card list (the deck
 is `deckCount` copies of the official 106), so it may count the cards it cannot
 see: `unseen = all copies - own hand - everything on the table - discard pile`.
+"Everything on the table" means every player's properties **and bank** (a
+banked Just Say No, Deal Breaker or Pass Go is face up and is not in anyone's
+hand), plus houses and hotels. After the deck is reshuffled from the discard
+pile the same formula still holds, because those cards are unseen again.
 That is what a careful human does and it is used for odds, such as "is a Just
 Say No likely in their hand", and "how many cards can still finish this set".
+
+Set and rent rules come from the shared game model (`isSetComplete`,
+`getSetRent`, `SET_SIZE`, `RENT_VALUES`, `bankTotal`) and win rules from the
+engine's own `checkWin`, never from a copy inside the bot.
 
 The bot never reads an opponent's hand or the order of the deck. The view is
 built by a function that **does not copy those fields at all**, so a decision
@@ -121,8 +129,24 @@ order and requires identical decisions.
 
 ### 2. Moves (candidates)
 
-For the current state the bot lists every legal move, by asking the engine
-(a move that throws is not legal and is dropped):
+For the current state the bot lists the moves it could make. The generator
+only builds well-formed candidates (a target that exists, a set a building can
+go on, a colour the card has) so the engine is not used as a filter; the
+engine stays the judge of legality, and a candidate it rejects is dropped,
+counted and shown in the arena report, where it should be close to zero (a
+steady stream of rejections means the generator is wrong). Before branching:
+
+- **identical cards** in hand (same type, value and colours, as with four
+  decks) and **identical targets** (two opponents with the same table, equal
+  cards in a set) count once;
+- two different orders of the same plays reach the same position, so positions
+  are de-duplicated at every step of the search (see section 4);
+- **compound candidates**: Double the Rent + a Rent card is one candidate
+  that spends two moves (three for two Doubles), so it is judged by what the
+  rent brings, not pruned for the move the Double spends first, and a Double
+  is never played without the moves left to play the rent after it.
+
+The moves:
 
 - bank a card (any non-property card with value);
 - play a property card, or a wildcard in each colour it can take, into an
@@ -145,7 +169,13 @@ file so they can be tuned by the arena:
 - **Win progress.** Complete sets toward `setsToWin` (counting distinct colours
   when duplicates are off); partial sets by how many cards are held and how many
   of the missing cards can still come (from the unseen count). A position that
-  has already won is worth more than anything else.
+  has already won is worth more than anything else. A win that cannot be
+  stopped (the last property placed, a wildcard flip, the bank reaching the
+  money goal) is worth the full amount; a win that goes through an action the
+  opponent may answer with Just Say No (a Deal Breaker, a Sly Deal, a rent
+  payment) is worth it only by the chance it goes through, from the unseen
+  count. So between two ways to win the safe one is chosen even if the other
+  leaves a prettier table.
 - **Money.** Bank value, with diminishing returns once the bank covers likely
   rent. When `moneyGoal` is set, the distance to the goal matters: with the sets
   done and the bank short, money is worth much more; with the money done and
@@ -154,7 +184,12 @@ file so they can be tuned by the arena:
   holds, set sizes and buildings, including Double the Rent.
 - **Hand quality.** Cards that will be useful next turn (a matching rent card,
   a property for a set in progress, Just Say No kept for defence) are worth
-  more than their face value; dead cards are worth less.
+  more than their face value; dead cards are worth less. **Invariant:** a card
+  the bot can play on its own initiative (rent, steals, Debt Collector,
+  Birthday, buildings) is worth strictly less held than the expected value of
+  playing it now, otherwise the bot hoards. Only reactive cards (Just Say No,
+  and a Deal Breaker with no target yet) may carry a hold value above
+  their face value.
 - **An empty hand is a fresh hand.** A player who starts their turn with no
   cards draws 5 instead of the usual `drawCardsPerTurn` (2 by default;
   `startTurn` in the engine). So ending a turn with an empty hand is worth
@@ -165,9 +200,12 @@ file so they can be tuned by the arena:
   weighed against what holding a card is worth, not placed above it: a bot
   does not throw away a Just Say No or a Deal Breaker just to empty its hand,
   but it does bank the dead card that stands between it and an empty one.
-  Pass Go counts too: it draws two, so playing it can also be what empties or
-  refills the hand. The bonus is computed from the settings, so it is smaller
-  with a high `drawCardsPerTurn` and gone at 5.
+  Pass Go does not empty a hand by itself: playing it draws two, a net gain
+  of one card, so with one card left (the Pass Go) and one move, banking it and
+  starting the next turn with five beats playing it and starting with four. The
+  planner finds that on its own because both lines are candidates. The bonus is
+  computed from the settings, so it is smaller with a high `drawCardsPerTurn`
+  and gone at 5.
 - **Safety.** A complete set exposed to Deal Breaker; a small bank against
   rent from an opponent with a strong set; cards on the table that are cheap to
   lose versus costly.
@@ -179,35 +217,78 @@ file so they can be tuned by the arena:
 
 Within a turn the bot searches sequences of moves up to the moves it has left
 (`movesPerTurn` minus plays so far; free moves such as flipping a wildcard are
-included). It keeps the best few partial plans at each step (a beam search) and
-plays the first move of the best complete plan, then **re-plans** after each
-move, because the world changed (a draw from Pass Go, a payment received, a
-Just Say No).
+included). It keeps the best few partial plans at each step (a beam search),
+with one beam slot always held for the best line that empties the hand when the
+hand is within reach of empty (hand size no larger than the moves left), so a
+plan whose reward only arrives at the end is not pruned on the way.
 
-Moves that depend on things the bot cannot see (Pass Go's draw, an opponent's
-answer to a rent or steal) are scored by an expectation, not by running them
-for real: a draw is worth the average value of the unseen cards; a rent is
-worth `amount` the opponent can pay, reduced by the chance they hold Just Say
-No (from the unseen count). The engine is used on a copy of the view for the
-moves it can simulate exactly.
+**The simulation state.** Plans are tried on a copy of the view in which what
+the bot cannot see is replaced by opaque placeholder cards: each opponent's
+hand has its real *length* of placeholders (nothing the bot may read), and the
+deck is a handful of placeholders (enough for a Pass Go and the next draw; its
+real length is kept as a number). The copy shares the immutable card objects and
+copies only the tables, so it is cheap. Positions are de-duplicated by a hash of
+the tables, hand and moves left at every step.
+
+**Moves the bot cannot fully see** are advanced on that copy rather than
+scored by a formula alone, so the next move can be checked:
+
+- *Pass Go* draws two placeholders, valued at the average value of the unseen
+  cards.
+- *An interactive move* (rent, Debt Collector, Birthday, Sly Deal, Forced Deal,
+  Deal Breaker) leaves the real engine waiting for the opponent's answer, which
+  blocks every later move. In the simulation it is resolved on the copy for two
+  branches: **accepted**, where the opponent answers with the payment the
+  payment solver (section 5) would choose and the properties change hands, and
+  **blocked**, where the card is spent and nothing else changes. The branches
+  are weighted by `1 - P(JSN)` and `P(JSN)`, with `P(JSN)` from the unseen count
+  and the target's hand size. Sly Deal then House then Rent is therefore a plan
+  the search can see.
+
+**Plan once, check as it plays.** The plan is made once, at the start of the
+turn, and its moves are played one at a time. The bot re-plans only when what
+happened is not what the plan expected: a draw that is not what was counted on,
+a Just Say No, a payment that was larger or smaller than expected. Free moves
+(a wildcard flip, a building move) are capped per turn, and the executor keeps
+the set of positions already reached this turn and refuses a free move that
+returns to one of them, so two near-equal plans cannot take turns undoing each
+other.
+
+**The end of the turn is part of the plan.** A line that ends the turn is scored
+after the forced discard down to `maxHandSize` (the least valuable cards by the
+discard policy) and after the empty-hand bonus is applied to what is left, so
+"stop here with eight cards" is not better than "bank the 2M and stop with
+seven".
 
 The plan includes **not playing** a card: a Forced Deal that scores no better
 than doing nothing is not played, which removes habit 1 by construction, and
-ending the turn early is allowed (with the hand-limit discard step after).
+ending the turn early is allowed.
 
 ### 5. Answering actions
 
-- **Paying.** Choose the set of cards to hand over that covers the amount with
-  the smallest loss: exact change if there is one, otherwise the smallest
-  overpay; bank cards before properties; incomplete-set properties before
-  complete-set properties; buildings last; the cheapest set of assets by
-  evaluation. The engine's rule (you must give everything if you cannot cover
-  the amount) is respected. Fixes habit 2.
+- **Paying.** One objective, not a ranked list of rules: among the sets of
+  assets that cover the amount, pick the one with the smallest **total cost**,
+  which is what it takes from the bot (cash given over the amount, and each
+  property by what it is worth to the bot's sets and rent) **plus what it gives
+  the opponent** (a property that completes or advances the creditor's set, or
+  carries them to the money goal or the win, counts heavily). "Exact change
+  first", "cash before properties", "keep complete sets" and "buildings last" are
+  what this usually comes to, and are not separate rules: owing 4M with a 5M
+  bill and a 4M Dark Blue, the 5M bill is given, because the 1M overpay costs
+  less than losing the Dark Blue. The engine's rule (you must give everything
+  if you cannot cover the amount) is respected. Identical bills are grouped and
+  the search is a bounded branch-and-bound or a small knapsack over the groups,
+  so a four-deck table with 25 payable assets is not a subset enumeration.
+  Fixes habit 2.
 - **Just Say No.** Say no when the loss from accepting is larger than the value
-  of keeping the card (a Deal Breaker on a set that is winning the game: always;
-  a 1M rent: never). Countering a counter is decided the same way. No dice.
-  The existing `getBotId` helper that always treats the bot as the source in
-  a counter chain is a bug and goes away.
+  of keeping the card. The loss is the **real** one: the payment solver is run
+  on what the bot actually has, so a 6M rent against a table worth 1M is a 1M
+  loss, and a payment that hands the opponent the win (the sets plus the money
+  goal, or the last set) is the loss of the game, always answered. A Deal
+  Breaker on a set that is winning the game: always; a 1M rent: never.
+  Countering a counter is decided the same way. No dice. The existing
+  `getBotId` helper that always treats the bot as the source in a counter chain
+  is a bug and goes away.
 - **Received wildcards** (Forced Deal / Sly Deal / paid in rent): the colour
   chosen is the one with the best evaluation.
 
@@ -232,21 +313,32 @@ ending the turn early is allowed (with the hand-limit discard step after).
 
 ### 8. Safety net
 
-Any exception, or a decision that runs over its time budget, falls back to the
-current priority-list bot, kept as `legacy` for this purpose. A move the engine
-rejects is dropped and the next best is tried; with nothing left the bot ends
-its turn. The driver's retry logic and "force-accept" safety stay. A plan always
-spends a move or ends the turn, so it cannot loop.
+Any exception, or a decision that runs over its hard time limit, falls back to
+the current priority-list bot, kept as `legacy` for this purpose. A move the
+engine rejects is dropped and the next best is tried; with nothing left the bot
+ends its turn. The driver's retry logic and "force-accept" safety stay.
+
+A turn cannot loop, for two separate reasons: every move that is not free spends
+one of the turn's moves, and the free ones (wildcard flips, building moves) are
+capped per turn and cannot return to a position already reached this turn (see
+section 4). Both limits are enforced by the code that carries a plan out, not
+trusted to the search, and a test makes two equally good free moves available
+and requires the turn to end.
 
 `BOT_STRATEGY=legacy|planner` (default `planner`) picks the strategy, so a bad
 release can be rolled back with one environment variable.
 
 ### 9. Pace
 
-- Budget: a full turn decision under 150 ms at the 90th percentile and never
-  over 400 ms, measured on the largest case (6 players, `deckCount` 4, hand 10+).
-  The search is limited by a time check, not only by counts: when the budget is
-  spent, it plays the best plan found so far.
+- Budget: one planning call (the whole turn's plan, or a re-plan) under 50 ms
+  at the 90th percentile, a soft limit of 150 ms after which it plays the best
+  plan found so far, and a hard limit of 400 ms after which it falls back to
+  `legacy`; a response (payment, Just Say No) under 10 ms. Measured on the
+  largest case (6 players, `deckCount` 4, hand 10+). The search is limited by a
+  time check, not only by counts.
+- The server is one thread shared by every room, so the search **yields to the
+  event loop** between steps once it has run about 10 ms, and a planning call
+  never blocks other rooms' WebSockets for more than that.
 - The existing `botSpeed` pauses between moves stay unchanged.
 
 ## How we know it worked
@@ -258,6 +350,17 @@ release can be rolled back with one environment variable.
    last three cards (all three moves) so it starts the next turn with five
    fresh ones, but keeps a Just Say No rather than empty its hand for it; and
    so on. Each named habit has at least one test that fails on the old bot.
+   More cases the planner must get right: a Sly Deal followed by a House and a
+   Rent on the stolen set is found as one plan; a Double the Rent is played only
+   with the move to play the rent after it; with one Pass Go left and one move,
+   it banks the Pass Go; with eight cards and one move left it banks a card
+   rather than end the turn into a forced discard; owing 4M with a 5M bill and a
+   4M Dark Blue it gives the bill, and it does not hand over the one card that
+   completes the creditor's winning set when cash can cover; it answers a 6M
+   rent with Just Say No only when the real loss is worth the card, and always
+   when paying would hand the opponent the win; it plays a held Rent card
+   instead of hoarding it; of two ways to win it takes the one Just Say No
+   cannot stop; two equally good free moves do not make it loop.
 2. **Money-goal and settings tests.** With a goal set and the sets done, the bot
    banks; with the bank done and sets missing, it plays properties. The same for
    `setsToWin`, duplicates off, `wildcardFlipCountsAsMove`.
@@ -326,4 +429,42 @@ Calls added after the reviewer read the design:
 - Per-bot-instance strategy, so the existing stress test can stay on the legacy
   bot while a new planner stress run covers the new one; the legacy bot is
   frozen as the arena baseline; free moves (wildcard flips, building moves) are
-  capped per turn in the search; bots still never target a disconnected player.
+  capped per turn by the code that plays the plan; bots still never target a
+  disconnected player.
+
+Calls added after a second reader (another AI model) critiqued the design. Taken:
+
+- A turn's free moves are capped and cannot revisit a position, enforced where
+  the plan is played, since "every move spends a move" was false for free moves.
+- The search runs on a copy with placeholder cards for hidden hands and the
+  deck, and advances interactive moves on it as an accepted and a blocked
+  branch weighted by the Just Say No odds, so steal-then-build-then-rent plans
+  are visible to it.
+- De-duplicating identical cards, identical targets and identical positions;
+  compound Double the Rent + Rent candidates; a beam slot held for the best
+  hand-emptying line; the end of the turn scored after the forced discard.
+- One payment objective that counts what the opponent gains, solved over grouped
+  assets; Just Say No judged on the real payable loss and on a payment that
+  would hand over the win.
+- The hoarding invariant (proactive cards are worth more played than held), wins
+  Just Say No cannot stop ranked above wins it can, banked action cards removed
+  from the unseen count, and set/win rules taken from the shared model and
+  `checkWin`.
+- The Pass Go line in section 3 was wrong (it nets one card and never empties a
+  hand alone) and is corrected.
+- Time: the budget is per planning call, with a soft and a hard limit, and the
+  search yields to the event loop so one bot's turn does not stall other rooms.
+
+Taken in part, or not taken:
+
+- **No second, read-only legality function.** A copy of the rules inside the bot
+  would drift from the engine. The generator builds only well-formed candidates
+  and the engine stays the judge; its rejections are counted and reported.
+- **No "engine skips the Just Say No prompt when the target has none".** It does
+  not: a connected target is always asked, and only absent players are answered
+  automatically. The simulation therefore needs no special case for it.
+- **Placeholders keep the opponents' real hand lengths but not the deck's real
+  length** (a handful is enough for a Pass Go and the next draw; the real length
+  is kept as a number), to keep the copy cheap.
+- **A re-plan after every move** is replaced by plan once and re-plan only on a
+  surprise, which also removes most of the repeated search cost.
