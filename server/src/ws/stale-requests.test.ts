@@ -216,14 +216,17 @@ describe("rematch and returning to the lobby", () => {
     table = createTable();
     const { game, clients } = table.start({ humans: ["Ann", "Bob"] });
     const [ann] = clients as [typeof clients[0]];
-    const oldCard = playerOf(game, ann!.id).hand[0]!;
+    const oldHands = new Map(clients.map((c) => [c.id, [...playerOf(game, c.id).hand]]));
     game.phase = GamePhase.Finished;
     game.winner = ann!.id;
     ann!.send("REMATCH");
     const holder = clients.find((c) => c.id === game.turn!.playerId)!;
     holder.clear();
 
-    // The tap was on its way before the screen heard about the new deal.
+    // Card ids repeat across deals, so pick one the new deal did not hand out again:
+    // the tap was on its way before the screen heard about the new deal.
+    const newHand = playerOf(game, holder.id).hand;
+    const oldCard = oldHands.get(holder.id)!.find((c) => !newHand.some((n) => n.id === c.id))!;
     holder.send("PLAY_CARD_TO_BANK", { cardId: oldCard.id });
 
     expect(holder.errors()).toEqual([]);
