@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "../game-engine.ts";
 import { BotPlayer } from "../bot.ts";
 import {
+  CardType,
   GamePhase,
   PropertyColor,
   type GameState,
@@ -76,6 +77,8 @@ describe("BotPlayer strategy seam", () => {
     ];
     first!.isBot = true;
     engine.startGame(state);
+    // A dealt hand might hold an action that waits for the human to answer.
+    first!.hand = [{ id: "only_money", type: CardType.Money, value: 1 }];
 
     const bot = new BotPlayer(engine);
     await bot.playTurnAsync(state, first!.id);
