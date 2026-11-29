@@ -517,6 +517,28 @@ function AppMain() {
     }, 100);
   }, [send, disconnect, reset, connect, navigate]);
 
+  // Stable, so the memoised table boards that receive them are not
+  // re-rendered by every server update.
+  const handleRearrangeProperty = useCallback(
+    (cardId: string, toColor: string, createNewSet?: boolean) => {
+      send({
+        type: "REARRANGE_PROPERTY",
+        payload: { cardId, toColor, createNewSet },
+      });
+    },
+    [send],
+  );
+
+  const handleMoveBuilding = useCallback(
+    (cardId: string, to: unknown) => {
+      send({
+        type: "MOVE_BUILDING",
+        payload: { cardId, to },
+      });
+    },
+    [send],
+  );
+
   const handleResign = useCallback(() => {
     send({ type: "RESIGN" });
   }, [send]);
@@ -714,18 +736,8 @@ function AppMain() {
                   haptic("play");
                   send({ type: "PLAY_ACTION_CARD", payload });
                 }}
-                onRearrangeProperty={(cardId, toColor, createNewSet) => {
-                  send({
-                    type: "REARRANGE_PROPERTY",
-                    payload: { cardId, toColor, createNewSet },
-                  });
-                }}
-                onMoveBuilding={(cardId, to) => {
-                  send({
-                    type: "MOVE_BUILDING",
-                    payload: { cardId, to },
-                  });
-                }}
+                onRearrangeProperty={handleRearrangeProperty}
+                onMoveBuilding={handleMoveBuilding}
                 onAssignReceivedWildcard={(cardId, color) => {
                   send({
                     type: "ASSIGN_RECEIVED_WILDCARD",

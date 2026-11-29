@@ -29,6 +29,7 @@ import { PlayerBoard } from "./PlayerBoard";
 import { CardHand } from "../CardHand";
 import { PrimaryButton } from "../../ui/Button";
 import { useTurnTimer } from "../../../hooks/useTurnTimer";
+import { useLatestCallback } from "../../../hooks/useLatestCallback";
 import { useSoundManager } from "../../../hooks/useSoundManager";
 import { OpponentCarousel } from "./OpponentCarousel";
 import {
@@ -128,6 +129,10 @@ export function GameTableCompact({
         setDraggingCard,
       })
     : null;
+  // A fixed identity, so the (memoised) board is not re-rendered by it.
+  const onBoardDragActiveChange = useLatestCallback(
+    boardHandlers?.onDragActiveChange,
+  );
 
   return (
     <div
@@ -371,7 +376,7 @@ export function GameTableCompact({
                 onWildcardClick={onWildcardClick}
                 onRearrangeProperty={onRearrangeProperty}
                 onMoveBuilding={onMoveBuilding}
-                onDragActiveChange={boardHandlers!.onDragActiveChange}
+                onDragActiveChange={onBoardDragActiveChange}
               />
             </div>
           </div>
