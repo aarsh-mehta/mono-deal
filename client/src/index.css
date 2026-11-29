@@ -465,7 +465,11 @@ body {
    everything inside the app root it does not get pushed down by the banner
    on its own. This is the `top-4` those elements would otherwise use. */
 .top-4-below-notice {
-  top: calc(1rem + var(--notice-height, 0px));
+  /* Below the banner, or below the status bar / notch when there is no banner
+     (the banner's own height already includes the inset). */
+  top: calc(
+    1rem + max(var(--notice-height, 0px), env(safe-area-inset-top, 0px))
+  );
 }
 
 /* ============================================================
