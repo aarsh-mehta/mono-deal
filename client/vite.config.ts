@@ -5,6 +5,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
+// Where the dev and preview servers proxy /api and /ws. Only the e2e harness
+// sets E2E_SERVER_PORT, to run beside another stack on port 3000.
+const serverPort = process.env.E2E_SERVER_PORT ?? '3000'
+
 const pkg = JSON.parse(
   readFileSync(resolve(__dirname, '../package.json'), 'utf-8'),
 )
@@ -81,9 +85,9 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': 'http://localhost:3000',
+      '/api': `http://localhost:${serverPort}`,
       '/ws': {
-        target: 'ws://localhost:3000',
+        target: `ws://localhost:${serverPort}`,
         ws: true,
       },
     },
