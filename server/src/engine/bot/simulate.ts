@@ -49,7 +49,7 @@ export function chooseWildcardColorOnCopy(
 }
 
 /** Everyone the pending action is aimed at answers "yes": pay, or hand the card over. */
-function resolveAccepted(
+export function resolveAccepted(
   engine: GameEngine,
   state: GameState,
   meId: string,
