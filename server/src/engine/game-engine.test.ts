@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "bun:test";
-import { GameEngine } from "./game-engine.ts";
+import { GameEngine, StaleRequestError } from "./game-engine.ts";
 import { createDeck } from "./deck.ts";
 import {
   type Card,
@@ -684,23 +684,55 @@ describe("GameEngine", () => {
         expect(state.turn!.pendingAction!.targetPlayerIds).toEqual([target.id]);
       });
 
-      it("cannot steal from a complete set (on resolution)", () => {
+      it("cannot steal from a complete set (refused when played, card kept)", () => {
         const { state, engine } = startTestGame(2);
         const player = currentPlayer(state);
         const target = state.players.find((p) => p.id !== player.id)!;
         const setCards = giveCompleteSet(target, PropertyColor.Brown, 1);
 
         const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
+        expect(() =>
+          engine.playActionCard(state, player.id, {
+            action: "slyDeal",
+            cardId: sly.id,
+            targetPlayerId: target.id,
+            targetCardId: setCards[0]!.id,
+          }),
+        ).toThrow("Cannot steal from a complete set");
+
+        // Refused before anything moved: the card is still in hand, nothing is
+        // waiting on the target, and the play was not used up.
+        expect(player.hand.map((c) => c.id)).toContain(sly.id);
+        expect(state.turn!.pendingAction).toBeNull();
+        expect(state.turn!.cardsPlayed).toBe(0);
+      });
+
+      it("a deal whose card has gone falls through instead of leaving the answer failing", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const target = state.players.find((p) => p.id !== player.id)!;
+        const prop = givePlayerCard(target, makeProperty(PropertyColor.Green, 4));
+        target.hand.pop();
+        target.properties.push({
+          color: PropertyColor.Green,
+          cards: [prop],
+          house: null,
+          hotel: null,
+        });
+        const sly = givePlayerCard(player, makeAction(CardType.SlyDeal, 3));
         engine.playActionCard(state, player.id, {
           action: "slyDeal",
           cardId: sly.id,
           targetPlayerId: target.id,
-          targetCardId: setCards[0]!.id,
+          targetCardId: prop.id,
         });
+        // A snapshot from before the deal was checked when played: its card is gone.
+        target.properties = [];
 
-        expect(() => engine.respondAcceptAction(state, target.id)).toThrow(
-          "Cannot steal from a complete set",
-        );
+        engine.respondAcceptAction(state, target.id);
+
+        expect(state.turn!.pendingAction).toBeNull();
+        expect(state.turn!.phase).toBe(TurnPhase.Play);
       });
 
       it("resolution moves property to source player", () => {
@@ -2262,14 +2294,19 @@ describe("GameEngine", () => {
       const player = currentPlayer(state);
       const absent = players.find((p) => p.id !== player.id)!;
       engine.removePlayer(state, absent.id);
+      const dc = givePlayerCard(player, makeAction(CardType.DebtCollector, 3));
 
-      engine.playActionCard(state, player.id, {
-        action: "debtCollector",
-        cardId: givePlayerCard(player, makeAction(CardType.DebtCollector, 3))
-          .id,
-        targetPlayerId: absent.id,
-      });
+      // Refused up front, with the card still in hand, rather than played
+      // against a seat that no longer exists.
+      expect(() =>
+        engine.playActionCard(state, player.id, {
+          action: "debtCollector",
+          cardId: dc.id,
+          targetPlayerId: absent.id,
+        }),
+      ).toThrow("Player not found");
 
+      expect(player.hand.map((c) => c.id)).toContain(dc.id);
       expect(state.turn!.pendingAction).toBeNull();
       expect(state.turn!.phase).toBe(TurnPhase.Play);
     });
@@ -3882,86 +3919,306 @@ describe("GameEngine", () => {
       },
     );
 
-    it("is free by default", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.movesPerTurn = 1;
-      const player = currentPlayer(state);
-      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
-      const to = placeCompleteSet(player, PropertyColor.Green);
-      const house = from.house!;
+    // -- What a move costs --------------------------------------------------
+    // One move per card moved: a lone house or a lone hotel is 1, a house and
+    // hotel together are 2. Always: wildcardFlipCountsAsMove is for wildcard
+    // flips and has no say here.
+    describe("what a move costs", () => {
+      const settingValues = [false, true];
 
-      engine.moveBuilding(
-        state,
-        player.id,
-        house.id,
-        toSet(PropertyColor.Green),
+      it.each(settingValues)(
+        "a lone house costs 1 move (flips count as moves: %p)",
+        (flips) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          const player = currentPlayer(state);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          const to = placeCompleteSet(player, PropertyColor.Green);
+          const house = from.house!;
+
+          engine.moveBuilding(
+            state,
+            player.id,
+            house.id,
+            toSet(PropertyColor.Green),
+          );
+
+          expect(to.house).toBe(house);
+          expect(state.turn!.cardsPlayed).toBe(1);
+          expect(state.turn!.playerId).toBe(player.id);
+        },
       );
 
-      expect(to.house).toBe(house);
-      expect(state.turn!.cardsPlayed).toBe(0);
-      expect(state.turn!.playerId).toBe(player.id);
-    });
+      it.each(settingValues)(
+        "a lone hotel costs 1 move (flips count as moves: %p)",
+        (flips) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          state.settings.requireHouseBeforeHotel = false;
+          const player = currentPlayer(state);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            hotel: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
 
-    it("costs a play when wildcardFlipCountsAsMove is on", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.wildcardFlipCountsAsMove = true;
-      state.settings.movesPerTurn = 3;
-      const player = currentPlayer(state);
-      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
-      const to = placeCompleteSet(player, PropertyColor.Green);
-      const house = from.house!;
+          engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
 
-      engine.moveBuilding(
-        state,
-        player.id,
-        house.id,
-        toSet(PropertyColor.Green),
+          expect(player.bank).toHaveLength(1);
+          expect(state.turn!.cardsPlayed).toBe(1);
+        },
       );
 
-      expect(to.house).toBe(house);
-      expect(state.turn!.cardsPlayed).toBe(1);
-      expect(state.turn!.playerId).toBe(player.id);
-    });
+      it.each(settingValues)(
+        "a house and hotel moved to another set cost 2 moves (flips count as moves: %p)",
+        (flips) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          const player = currentPlayer(state);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+            hotel: true,
+          });
+          const to = placeCompleteSet(player, PropertyColor.Green);
+          const { house, hotel } = from;
 
-    it("passes the turn on when the move was the last play", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.wildcardFlipCountsAsMove = true;
-      state.settings.movesPerTurn = 1;
-      const player = currentPlayer(state);
-      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
-      const to = placeCompleteSet(player, PropertyColor.Green);
-      const house = from.house!;
+          engine.moveBuilding(
+            state,
+            player.id,
+            house!.id,
+            toSet(PropertyColor.Green),
+          );
 
-      engine.moveBuilding(
-        state,
-        player.id,
-        house.id,
-        toSet(PropertyColor.Green),
+          expect(to.house).toBe(house!);
+          expect(to.hotel).toBe(hotel!);
+          expect(state.turn!.cardsPlayed).toBe(2);
+        },
       );
 
-      expect(to.house).toBe(house);
-      expect(state.turn!.playerId).not.toBe(player.id);
-    });
+      it.each(settingValues)(
+        "a house and hotel moved to the bank cost 2 moves (flips count as moves: %p)",
+        (flips) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          const player = currentPlayer(state);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+            hotel: true,
+          });
 
-    it("with the setting on and no plays left, the move is rejected", () => {
-      const { state, engine } = startTestGame(2);
-      state.settings.wildcardFlipCountsAsMove = true;
-      const player = currentPlayer(state);
-      const from = placeCompleteSet(player, PropertyColor.Red, { house: true });
-      placeCompleteSet(player, PropertyColor.Green);
-      state.turn!.cardsPlayed = state.settings.movesPerTurn;
-      const before = structuredClone(state);
+          engine.moveBuilding(state, player.id, from.hotel!.id, toBank);
 
-      expect(() =>
+          expect(player.bank).toHaveLength(2);
+          expect(state.turn!.cardsPlayed).toBe(2);
+        },
+      );
+
+      it("takes the moves it costs from what the turn already used", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+          hotel: true,
+        });
+        placeCompleteSet(player, PropertyColor.Green);
+        const cash = givePlayerCard(player, makeMoney(1));
+        engine.playCardToBank(state, player.id, cash.id);
+        expect(state.turn!.cardsPlayed).toBe(1);
+
+        // 1 played + 2 for the stack = 3 of 3: allowed, and it ends the turn.
         engine.moveBuilding(
           state,
           player.id,
           from.house!.id,
           toSet(PropertyColor.Green),
-        ),
-      ).toThrow("Already played maximum cards this turn");
+        );
 
-      expect(state).toEqual(before);
+        expect(state.turn!.playerId).not.toBe(player.id);
+      });
+
+      it("refuses a stack that needs 2 moves when only 1 is left, and loses nothing", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+          hotel: true,
+        });
+        placeCompleteSet(player, PropertyColor.Green);
+        state.turn!.cardsPlayed = state.settings.movesPerTurn - 1;
+        const before = structuredClone(state);
+
+        expect(() =>
+          engine.moveBuilding(
+            state,
+            player.id,
+            from.house!.id,
+            toSet(PropertyColor.Green),
+          ),
+        ).toThrow(
+          "Moving a house and a hotel together takes 2 moves and you have 1 left",
+        );
+        expect(() =>
+          engine.moveBuilding(state, player.id, from.hotel!.id, toBank),
+        ).toThrow("takes 2 moves");
+
+        expect(state).toEqual(before);
+        expect(from.house).not.toBeNull();
+        expect(from.hotel).not.toBeNull();
+        expect(player.bank).toHaveLength(0);
+      });
+
+      it("a lone building still moves when 1 move is left", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+        });
+        const to = placeCompleteSet(player, PropertyColor.Green);
+        state.turn!.cardsPlayed = state.settings.movesPerTurn - 1;
+
+        engine.moveBuilding(
+          state,
+          player.id,
+          from.house!.id,
+          toSet(PropertyColor.Green),
+        );
+
+        expect(to.house).not.toBeNull();
+      });
+
+      it("a stack can never move when the room allows 1 move a turn", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+          hotel: true,
+        });
+        const before = structuredClone(state);
+
+        expect(() =>
+          engine.moveBuilding(state, player.id, from.house!.id, toBank),
+        ).toThrow("takes 2 moves and you have 1 left");
+
+        expect(state).toEqual(before);
+      });
+
+      it.each(settingValues)(
+        "with no moves left the move is rejected (flips count as moves: %p)",
+        (flips) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          const player = currentPlayer(state);
+          const from = placeCompleteSet(player, PropertyColor.Red, {
+            house: true,
+          });
+          placeCompleteSet(player, PropertyColor.Green);
+          state.turn!.cardsPlayed = state.settings.movesPerTurn;
+          const before = structuredClone(state);
+
+          expect(() =>
+            engine.moveBuilding(
+              state,
+              player.id,
+              from.house!.id,
+              toSet(PropertyColor.Green),
+            ),
+          ).toThrow("Already played maximum cards this turn");
+
+          expect(state).toEqual(before);
+        },
+      );
+
+      it("passes the turn on when the move was the last play", () => {
+        const { state, engine } = startTestGame(2);
+        state.settings.movesPerTurn = 1;
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+        });
+        const to = placeCompleteSet(player, PropertyColor.Green);
+        const house = from.house!;
+
+        engine.moveBuilding(
+          state,
+          player.id,
+          house.id,
+          toSet(PropertyColor.Green),
+        );
+
+        expect(to.house).toBe(house);
+        expect(state.turn!.playerId).not.toBe(player.id);
+      });
+
+      it("a move that was refused for another reason costs nothing", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+        });
+        placeCompleteSet(player, PropertyColor.Railroad);
+
+        expect(() =>
+          engine.moveBuilding(
+            state,
+            player.id,
+            from.house!.id,
+            toSet(PropertyColor.Railroad),
+          ),
+        ).toThrow(NO_BUILDINGS_HERE);
+
+        expect(state.turn!.cardsPlayed).toBe(0);
+      });
+
+      it("wildcard flips keep their own rule: free unless the setting says otherwise", () => {
+        const flip = (flips: boolean) => {
+          const { state, engine } = startTestGame(2);
+          state.settings.wildcardFlipCountsAsMove = flips;
+          const player = currentPlayer(state);
+          const wild = {
+            id: "mb_flip_wild",
+            type: CardType.PropertyWildcard,
+            value: 0,
+            colors: [PropertyColor.Red, PropertyColor.Yellow],
+          } as Card;
+          player.properties.push({
+            color: PropertyColor.Red,
+            cards: [wild],
+            house: null,
+            hotel: null,
+          });
+          engine.rearrangeProperty(
+            state,
+            player.id,
+            wild.id,
+            PropertyColor.Yellow,
+          );
+          return state.turn!.cardsPlayed;
+        };
+
+        expect(flip(false)).toBe(0);
+        expect(flip(true)).toBe(1);
+      });
+
+      it("the second copy of a move that went through costs nothing and changes nothing", () => {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const from = placeCompleteSet(player, PropertyColor.Red, {
+          house: true,
+        });
+        placeCompleteSet(player, PropertyColor.Green);
+        const house = from.house!;
+        engine.moveBuilding(state, player.id, house.id, toBank);
+        const afterFirst = structuredClone(state);
+
+        expect(() =>
+          engine.moveBuilding(state, player.id, house.id, toBank),
+        ).toThrow(StaleRequestError);
+
+        expect(state).toEqual(afterFirst);
+        expect(state.turn!.cardsPlayed).toBe(1);
+      });
     });
 
     it("picks the first eligible set when the player owns two complete sets of the color", () => {
@@ -4086,8 +4343,8 @@ describe("GameEngine", () => {
       it("does not pass the turn on after a winning move that cost a play", () => {
         const { state, engine } = startTestGame(2);
         state.settings.moneyGoal = 11;
-        state.settings.wildcardFlipCountsAsMove = true;
-        state.settings.movesPerTurn = 1;
+        // The stack costs both of the turn's moves; a win must not hand on the turn.
+        state.settings.movesPerTurn = 2;
         const player = currentPlayer(state);
         player.bank.push({ id: "mb_bank_4", type: CardType.Money, value: 4 });
         const from = threeSets(player, { house: true, hotel: true });
@@ -5833,6 +6090,7 @@ describe("GameEngine", () => {
       const bot = currentPlayer(state);
       bot.isBot = true;
       const target = state.players.find((p) => p.id !== bot.id)!;
+      target.isBot = true;
 
       const dc = givePlayerCard(bot, makeAction(CardType.DebtCollector, 3));
       engine.playActionCard(state, bot.id, {
@@ -5890,6 +6148,7 @@ describe("GameEngine", () => {
       const bot = currentPlayer(state);
       bot.isBot = true;
       const target = state.players.find((p) => p.id !== bot.id)!;
+      target.isBot = true;
 
       const dc = givePlayerCard(bot, makeAction(CardType.DebtCollector, 3));
       engine.playActionCard(state, bot.id, {

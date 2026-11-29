@@ -282,6 +282,14 @@ export enum TurnPhase {
 }
 
 export interface PendingAction {
+  /**
+   * Names this action for as long as it is waiting. A reply that carries an id
+   * is only taken for the action it was written for, so one that arrives late
+   * (a second tap, a state update that crossed it on the way) cannot be
+   * counted against whatever is waiting by then. Rooms saved before this
+   * existed have none, and replies without one are taken as before.
+   */
+  id?: string;
   type:
     | "rent"
     | "debtCollector"
@@ -323,6 +331,13 @@ export interface TurnState {
   rentMultiplier: number; // Tracks active "Double the Rent" multiplier (1 = normal, 2 = doubled, 4 = double-doubled)
   expiresAt: number | null; // Timestamp when the current turn/action expires
   pausedTimeLeft: number | null; // How much time was left when paused
+  /**
+   * While the turn waits on other players (an action to answer, a wildcard to
+   * place) the turn clock is paused, so this is the deadline for the answer:
+   * somebody who walked away from their screen cannot hold the table forever.
+   * Only set when the room has a turn timer.
+   */
+  responseExpiresAt?: number | null;
 }
 
 export interface GameState {
@@ -432,9 +447,13 @@ export type ClientMessage =
   | { type: "PLAY_ACTION_CARD"; payload: PlayActionPayload }
   | { type: "END_TURN" }
   | { type: "DISCARD_CARDS"; payload: { cardIds: string[] } }
-  | { type: "PAY_WITH_CARDS"; payload: { cardIds: string[] } }
-  | { type: "JUST_SAY_NO" }
-  | { type: "ACCEPT_ACTION" }
+  | { type: "PAY_WITH_CARDS"; payload: { cardIds: string[] } & ActionRef }
+  | { type: "JUST_SAY_NO"; payload?: ActionRef }
+  | { type: "ACCEPT_ACTION"; payload?: ActionRef }
+  // "Where are we?": the sender is given the current state and nothing else.
+  // The client sends it as a heartbeat, so a dead connection or a missed
+  // update shows up within seconds rather than at the next reload.
+  | { type: "SYNC" }
   | { type: "SELECT_PAYMENT_CARDS"; payload: { cardIds: string[] } }
   | {
       type: "REARRANGE_PROPERTY";
@@ -482,6 +501,16 @@ export type ClientMessage =
       type: "DEV_SET_MONEY";
       payload: { amount: number; targetPlayerId?: string };
     };
+
+/**
+ * What a reply to a pending action says it is answering: the action's id and
+ * how deep its Just Say No chain was on the sender's screen (0 for none). Both
+ * are optional, so a client that sends neither is taken as before.
+ */
+export interface ActionRef {
+  actionId?: string;
+  chainDepth?: number;
+}
 
 export type PlayActionPayload =
   | { action: "passGo"; cardId: string }

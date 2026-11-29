@@ -344,6 +344,110 @@ describe("bot driver", () => {
     expect(yellow?.cards.map((c) => c.id)).toContain(wildcard.id);
   });
 
+  it("places a bot's wildcard even when a person's is first in the queue", async () => {
+    const { code, game, players, driver } = tableGame(["human", "bot"]);
+    const [human, botPlayer] = players as [typeof players[0], typeof players[0]];
+    const colors = [PropertyColor.Red, PropertyColor.Yellow];
+    const mine = { id: "wc_person", type: CardType.PropertyWildcard, value: 3, colors };
+    const theirs = { id: "wc_bot", type: CardType.PropertyWildcard, value: 3, colors };
+    for (const [p, c] of [[human!, mine], [botPlayer!, theirs]] as const) {
+      p.properties.push({
+        color: PropertyColor.Unassigned,
+        cards: [c],
+        house: null,
+        hotel: null,
+      });
+    }
+    game.turn!.pendingWildcardAssignments = [
+      { playerId: human!.id, cardId: mine.id, availableColors: colors },
+      { playerId: botPlayer!.id, cardId: theirs.id, availableColors: colors },
+    ];
+    game.turn!.pendingWildcardAssignment = game.turn!.pendingWildcardAssignments[0]!;
+    game.turn!.phase = TurnPhase.ActionPending;
+
+    await settle(driver, code);
+
+    // The bot did not wait for the person: only the person's is left to place.
+    expect(game.turn!.pendingWildcardAssignments!.map((a) => a.cardId)).toEqual([mine.id]);
+    expect(
+      botPlayer!.properties.some((s) => s.color !== PropertyColor.Unassigned && s.cards.some((c) => c.id === theirs.id)),
+    ).toBe(true);
+  });
+
+  it("still places a wildcard when the bot's own choice cannot be placed", async () => {
+    quiet("error");
+    const { code, game, players, bot, driver } = tableGame(["bot", "human"]);
+    const botPlayer = players[0]!;
+    const colors = [PropertyColor.Red, PropertyColor.Yellow];
+    const wildcard = { id: "wc_refused", type: CardType.PropertyWildcard, value: 3, colors };
+    botPlayer.properties.push({
+      color: PropertyColor.Unassigned,
+      cards: [wildcard],
+      house: null,
+      hotel: null,
+    });
+    game.turn!.pendingWildcardAssignments = [
+      { playerId: botPlayer.id, cardId: wildcard.id, availableColors: colors },
+    ];
+    game.turn!.pendingWildcardAssignment = game.turn!.pendingWildcardAssignments[0]!;
+    game.turn!.phase = TurnPhase.ActionPending;
+    // A colour the card does not have: the engine refuses it, every time.
+    bot.chooseWildcardColor = () => PropertyColor.Green;
+
+    await settle(driver, code);
+
+    expect(game.turn!.pendingWildcardAssignments).toEqual([]);
+    expect(game.turn!.phase).not.toBe(TurnPhase.ActionPending);
+  });
+
+  it("a bot target's Just Say No against a person's rent is settled when the person answers", async () => {
+    const { engine, code, game, players, driver } = tableGame(["human", "bot", "bot"]);
+    const [human, saysNo, pays] = players as [typeof players[0], typeof players[0], typeof players[0]];
+    human!.properties.push({
+      color: PropertyColor.Brown,
+      cards: [
+        { id: "br1", type: CardType.Property, value: 1, colors: [PropertyColor.Brown] },
+        { id: "br2", type: CardType.Property, value: 1, colors: [PropertyColor.Brown] },
+      ],
+      house: null,
+      hotel: null,
+    });
+    const rent = {
+      id: "rent_jsn",
+      type: CardType.RentDual,
+      value: 1,
+      colors: [PropertyColor.Brown, PropertyColor.LightBlue],
+    };
+    human!.hand.push(rent);
+    saysNo!.hand = [{ id: "jsn_bot", type: CardType.JustSayNo, value: 4 }];
+    saysNo!.bank = [{ id: "sn_cash", type: CardType.Money, value: 5 }];
+    pays!.bank = [{ id: "pay_cash", type: CardType.Money, value: 5 }];
+    engine.playActionCard(game, human!.id, {
+      action: "rentDual",
+      cardId: rent.id,
+      color: PropertyColor.Brown,
+    });
+    // The bot that has a Just Say No uses it (forced, so the test does not
+    // depend on how it values the card).
+    engine.respondJustSayNo(game, saysNo!.id);
+
+    await settle(driver, code);
+
+    // The chain waits on the person (the source); no bot owes anything and the
+    // other bot waits for the chain to settle before it pays.
+    expect(noBotOwesAction(game)).toBe(true);
+    expect(game.turn!.pendingAction?.justSayNoChain?.targetPlayerId).toBe(saysNo!.id);
+
+    // The person accepts the no: that bot is let off, the other one pays, and
+    // the turn goes on.
+    engine.respondAcceptAction(game, human!.id);
+    await settle(driver, code);
+    expect(game.turn!.pendingAction).toBeNull();
+    expect(saysNo!.bank).toHaveLength(1);
+    expect(pays!.bank).toHaveLength(0);
+    expect(human!.bank.map((c) => c.id)).toEqual(["pay_cash"]);
+  });
+
   it("still finishes a bot's turn when playing it throws once", async () => {
     const errors = quiet("error");
     const { code, game, players, bot, driver } = tableGame(["bot", "human"]);

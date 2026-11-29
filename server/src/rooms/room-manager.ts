@@ -230,7 +230,10 @@ export class RoomManager {
       try {
         // Presence first: a suspended game has to come back before its clock
         // means anything.
-        let changed = this.engine.updateTurnForPresence(game);
+        // Put right a turn left waiting on something that can no longer
+        // happen before anything else reads it.
+        let changed = this.engine.healTurn(game);
+        if (this.engine.updateTurnForPresence(game)) changed = true;
         if (this.engine.handleTurnTimeout(game)) changed = true;
         if (changed) this.onStateChange?.(code);
       } catch (err) {
