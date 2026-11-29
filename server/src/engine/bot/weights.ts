@@ -19,8 +19,8 @@ export const W = {
   /** A wildcard waiting unassigned. */
   unassignedCard: 0.5,
   /** A house / hotel on a complete set (also earns rent). */
-  houseValue: 1.5,
-  hotelValue: 2,
+  houseValue: 3.5,
+  hotelValue: 4.5,
 
   // --- money ---
   cash: 1,
@@ -41,7 +41,7 @@ export const W = {
   /** A card with nothing to do (no matching set, no target), per face value. */
   deadFactor: 0.5,
   /** Extra worth of keeping Just Say No / an untargeted Deal Breaker. */
-  jsnHold: 4,
+  jsnHold: 5,
   dealBreakerHold: 2,
   /** Per unseen-average card gained from a fresh five-card hand. */
   emptyHand: 0.6,
