@@ -66,6 +66,25 @@ npx vercel deploy --prod
 If the Fly app is ever renamed, update the rewrite destination in `vercel.json`
 and `VITE_WS_URL`.
 
+## Free hosting (Render), no card needed
+
+Fly's trial stops a machine every 5 minutes until the account has a payment
+method, which drops every player. Render's free web service has no such limit
+and needs no card. The repository's `Dockerfile` builds the website and the
+server into one container, so on Render a single service does everything (the
+site, `/api`, `/ws`, `/health`) and Vercel is not needed.
+
+- Create it from the public repository with `render.yaml` (New > Blueprint), or
+  New > Web Service > the repository > Runtime Docker > Instance type Free, and
+  pick the branch to run. Health check path `/health`.
+- The page and the WebSocket share one address, so `VITE_WS_URL` stays unset.
+- A free service sleeps after 15 minutes without traffic and wakes on the next
+  visit (about a minute). Players connected keep it awake, and the table
+  reconnects by itself. Open rooms do not survive a sleep, and the free disk is
+  not kept, so there is no snapshot between runs.
+- It has a small share of a CPU, so bots think a little slower; their time limit
+  is fixed, so they play a little less deeply rather than stalling.
+
 ## Checks after a deploy
 
 - `https://monodeal-game.fly.dev/health` returns `{"status":"ok",...}`.

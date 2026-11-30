@@ -1,0 +1,20 @@
+# Free hosting on Render: one container serves the website, /api, /ws and /health
+# (see Dockerfile), so no other service is needed. Free web services sleep after
+# 15 minutes without traffic and wake on the next visit (about a minute); open
+# rooms are lost when that happens. docs/DEPLOY.md has the details.
+services:
+  - type: web
+    name: monodeal-game
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BOT_STRATEGY
+        value: planner
+      - key: ANALYTICS_ENABLED
+        value: "false"
