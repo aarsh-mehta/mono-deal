@@ -6,7 +6,7 @@
  */
 
 import type { GameState, Card, Player } from "./models/types.ts";
-import { CardType, PropertyColor } from "./models/types.ts";
+import { CardType, PropertyColor, isSetComplete } from "./models/types.ts";
 
 export interface DevTools {
   /**
@@ -28,6 +28,11 @@ export interface DevTools {
    */
   giveCompleteSet(state: GameState, playerId: string, color: PropertyColor): void;
   
+  /**
+   * Put a house and a hotel on a player's first complete, unbuilt set of a colour
+   */
+  giveBuildings(state: GameState, playerId: string, color: PropertyColor): void;
+
   /**
    * Clear a player's hand
    */
@@ -120,6 +125,16 @@ class DevToolsImpl implements DevTools {
     });
 
     console.log(`[DevTools] Gave ${player.name} a complete ${color} set (${needed} cards)`);
+  }
+
+  giveBuildings(state: GameState, playerId: string, color: PropertyColor): void {
+    const player = this.getPlayer(state, playerId);
+    const set = player.properties.find(
+      (s) => s.color === color && isSetComplete(s) && !s.house && !s.hotel,
+    );
+    if (!set) throw new Error(`${player.name} has no complete, unbuilt ${color} set`);
+    set.house = this.createCard(CardType.House);
+    set.hotel = this.createCard(CardType.Hotel);
   }
 
   clearHand(state: GameState, playerId: string): void {

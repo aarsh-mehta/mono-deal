@@ -512,6 +512,10 @@ export type ClientMessage =
       payload: { color: PropertyColor; targetPlayerId?: string };
     }
   | {
+      type: "DEV_GIVE_BUILDINGS";
+      payload: { color: PropertyColor; targetPlayerId?: string };
+    }
+  | {
       type: "DEV_SET_MONEY";
       payload: { amount: number; targetPlayerId?: string };
     };

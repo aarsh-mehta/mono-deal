@@ -440,6 +440,14 @@ export function createWebSocketHandlers(
           );
           break;
 
+        case "DEV_GIVE_BUILDINGS":
+          handleDevGiveBuildings(
+            ws,
+            msg.payload.color,
+            msg.payload.targetPlayerId ?? "",
+          );
+          break;
+
         case "DEV_SET_MONEY":
           handleDevSetMoney(
             ws,
@@ -1184,6 +1192,21 @@ export function createWebSocketHandlers(
       roomManager.getEngine().checkWin(game, player);
     }
 
+    sendStateToAll(roomCode);
+  }
+
+  function handleDevGiveBuildings(
+    ws: GameWebSocket,
+    color: any,
+    targetPlayerId: string,
+  ): void {
+    const { roomCode } = ws.data;
+    if (!roomCode) throw new Error("Not in a game");
+
+    const game = roomManager.getRoom(roomCode);
+    if (!game) throw new Error("Game not found");
+
+    devTools.giveBuildings(game, targetPlayerId, color);
     sendStateToAll(roomCode);
   }
 

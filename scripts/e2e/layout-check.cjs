@@ -108,6 +108,10 @@ async function fillHeavy(send, getState) {
     }
     await send({ type: 'DEV_SET_MONEY', payload: { amount: 25, targetPlayerId: p.id } });
   }
+  // The tallest stack a rival's table can hold: a complete set under a house and a hotel.
+  for (const p of getState().players) {
+    if (p.name !== 'Tester') await send({ type: 'DEV_GIVE_BUILDINGS', payload: { color: 'lightBlue', targetPlayerId: p.id } });
+  }
   const injected = async (cardType, colors) => {
     await send({ type: 'DEV_INJECT_CARD', payload: { cardType, colors } });
     return me().hand.filter((c) => c.type === cardType && String(c.id).startsWith('dev-card')).pop();

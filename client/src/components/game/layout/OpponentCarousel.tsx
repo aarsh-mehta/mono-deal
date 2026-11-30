@@ -2,7 +2,7 @@
 // the useActiveOpponent hook, and shared utilities (avatar colors,
 // toSeatPlayer) used by both GameTableCompact and GameTableDesktop.
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type {
   ClientGameState,
   Card,
@@ -102,6 +102,103 @@ interface OpponentCarouselProps {
   gameState: ClientGameState;
   draggingCard: Card | null;
   compact?: boolean;
+}
+
+/** Never shrink a board below this, so a freak stack is clipped rather than unreadable. */
+const MIN_FIT_SCALE = 0.4;
+
+/**
+ * One opponent's page in the carousel. The page clips what overflows it, and
+ * its content is centred, so a board taller than the page (a complete set under
+ * a house and a hotel) used to lose its top, where each set's card count sits.
+ * The board is scaled down to the page's height instead, and left at full size
+ * whenever it fits.
+ */
+function OpponentPage({
+  id,
+  compact,
+  children,
+}: {
+  id: string;
+  compact: boolean;
+  children: ReactNode;
+}) {
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [fit, setFit] = useState({ scale: 1, width: 0, height: 0 });
+
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const inner = innerRef.current;
+    if (!page || !inner) return;
+    const measure = () => {
+      const cs = getComputedStyle(page);
+      const room =
+        page.clientHeight -
+        (parseFloat(cs.paddingTop) || 0) -
+        (parseFloat(cs.paddingBottom) || 0);
+      // Layout sizes: unaffected by the scale on the board or on the whole table.
+      const width = inner.offsetWidth;
+      const height = inner.offsetHeight;
+      const scale =
+        height > 0 && room > 0
+          ? Math.max(MIN_FIT_SCALE, Math.min(1, room / height))
+          : 1;
+      setFit((prev) =>
+        prev.scale === scale && prev.width === width && prev.height === height
+          ? prev
+          : { scale, width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(page);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
+  const scaled = fit.scale < 1;
+  return (
+    <div
+      ref={pageRef}
+      data-opp-page-id={id}
+      style={{
+        flex: "0 0 100%",
+        width: "100%",
+        scrollSnapAlign: "center",
+        scrollSnapStop: "always",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "flex-start",
+        overflowX: "auto",
+        overflowY: "hidden",
+        padding: compact ? "8px 4px" : "0 8px",
+      }}
+      className="scrollbar-hide"
+    >
+      <div
+        style={{
+          margin: "0 auto",
+          flexShrink: 0,
+          ...(scaled
+            ? { width: fit.width * fit.scale, height: fit.height * fit.scale }
+            : {}),
+        }}
+      >
+        <div
+          ref={innerRef}
+          style={{
+            width: "max-content",
+            ...(scaled
+              ? { transform: `scale(${fit.scale})`, transformOrigin: "top left" }
+              : {}),
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function OpponentCarousel({
@@ -210,34 +307,16 @@ export function OpponentCarousel({
       className="scrollbar-hide"
     >
       {opponents.map((opp) => (
-        <div
-          key={opp.id}
-          data-opp-page-id={opp.id}
-          style={{
-            flex: "0 0 100%",
-            width: "100%",
-            scrollSnapAlign: "center",
-            scrollSnapStop: "always",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-start",
-            overflowX: "auto",
-            overflowY: "hidden",
-            padding: compact ? "8px 4px" : "0 8px",
-          }}
-          className="scrollbar-hide"
-        >
-          <div style={{ margin: "0 auto" }}>
-            <PlayerBoard
-              player={opp}
-              isYou={false}
-              isCurrentTurn={gameState.turn?.playerId === opp.id}
-              settings={gameState.settings}
-              draggingCard={draggingCard}
-              {...(compact ? { compact: true } : {})}
-            />
-          </div>
-        </div>
+        <OpponentPage key={opp.id} id={opp.id} compact={compact}>
+          <PlayerBoard
+            player={opp}
+            isYou={false}
+            isCurrentTurn={gameState.turn?.playerId === opp.id}
+            settings={gameState.settings}
+            draggingCard={draggingCard}
+            {...(compact ? { compact: true } : {})}
+          />
+        </OpponentPage>
       ))}
     </div>
   );
