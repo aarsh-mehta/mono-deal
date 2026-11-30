@@ -500,6 +500,21 @@ body {
   transition: background-color 120ms ease-out, outline-color 120ms ease-out;
 }
 
+/* The phone hand's cards (DragPeekHand). A card under a finger is moved by
+   --lift-x / --lift-y, which its React-rendered transform adds, never by
+   writing its transform; these two flags are all the touch code adds on top.
+   Taking the flags and variables off puts the card back where React has it.
+   Lifted: follow the finger with no easing. Dropped on a zone: gone from where
+   it was let go until the play lands (it is removed) or is refused (the flag
+   is taken off after a moment). */
+[data-hand-card][data-lifting] {
+  transition: none !important;
+}
+[data-hand-card][data-dropped] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 /* Hide scrollbar for player carousel */
 .scrollbar-hide {
   -ms-overflow-style: none;

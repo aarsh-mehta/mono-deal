@@ -20,6 +20,7 @@ import { useI18n } from "../../i18n";
 import { useGameStore } from "../../hooks/useGameStore";
 import { getTheme } from "../../theme/colors";
 import { useLayout } from "../../hooks/useLayout";
+import { useViewportHeight } from "../../hooks/useViewportHeight";
 import { PrimaryButton, SecondaryButton } from "../ui/Button";
 
 interface WaitingRoomProps {
@@ -54,6 +55,13 @@ const PANEL_BG =
   "linear-gradient(180deg, rgba(28,22,20,0.85) 0%, rgba(16,10,8,0.92) 100%)";
 const PANEL_BORDER = "1px solid rgba(245,234,208,0.08)";
 
+// Heights (px) the players card is made of on a desktop window, for fitting it
+// to a short one: everything but the QR code and the player rows.
+const PLAYER_ROW_H = 45;
+const CARD_FIXED_H = 326;
+const QR_MAX = 180;
+const QR_MIN = 88;
+
 export function WaitingRoom({
   gameState,
   playerId,
@@ -74,6 +82,15 @@ export function WaitingRoom({
   const isCompact = layout === "compact";
   const { modal, open, close } = useModalParam();
 
+  // A short desktop window (a laptop with its toolbars up) must still show
+  // Start Game under a full table of six, so the page's margins, the QR code
+  // and finally the player list give way, in that order. Tall windows and
+  // phones are laid out as before.
+  const viewportH = useViewportHeight();
+  const short = !isCompact && viewportH < 800;
+  const padTop = isCompact ? 70 : short ? 64 : 92;
+  const padBottom = isCompact ? 24 : short ? 20 : 32;
+
   const [qrEnlarged, setQrEnlarged] = useState(false);
 
   const me = gameState.players.find((p) => p.id === playerId);
@@ -81,13 +98,21 @@ export function WaitingRoom({
   const hostId = hostOf(gameState.players)?.id;
   const isHost = hostId === playerId;
   const canStart = gameState.players.length >= 2;
+  const rowsH = gameState.players.length * PLAYER_ROW_H;
+  const spare = viewportH - padTop - padBottom - CARD_FIXED_H;
+  const qrSize = isCompact
+    ? 140
+    : Math.max(QR_MIN, Math.min(QR_MAX, spare - rowsH));
+  const listMaxH = isCompact ? undefined : Math.max(3 * PLAYER_ROW_H, spare - qrSize);
 
   return (
     <div
       className={`min-h-dynamic-screen ${themeData.feltClass} felt-surface flex items-start justify-center`}
       style={{
         // Push content down past the top chrome (Rules button + music controls).
-        padding: isCompact ? "70px 12px 24px" : "92px 24px 32px",
+        padding: isCompact
+          ? `${padTop}px 12px ${padBottom}px`
+          : `${padTop}px 24px ${padBottom}px`,
       }}
     >
       {/* Top-right music — shared chrome with the home lobby. */}
@@ -222,7 +247,7 @@ export function WaitingRoom({
               }}
               title={t.waiting.clickToEnlarge}
             >
-              <RoomQrCode roomCode={gameState.id} size={isCompact ? 140 : 180} />
+              <RoomQrCode roomCode={gameState.id} size={qrSize} />
             </button>
             {/* Visibility rides the "how to join" caption — same type
                 scale, and it reads as part of who can get in. */}
@@ -289,6 +314,15 @@ export function WaitingRoom({
               </span>
             </div>
 
+            <div
+              style={{
+                // Only when the card would not fit the window: scroll the
+                // list rather than push Start Game off screen.
+                maxHeight: listMaxH,
+                overflowY:
+                  listMaxH !== undefined && rowsH > listMaxH ? "auto" : undefined,
+              }}
+            >
             <AnimatePresence initial={false}>
               {gameState.players.map((player, i) => {
                 const color = AVATAR_PALETTE[i % AVATAR_PALETTE.length];
@@ -399,6 +433,7 @@ export function WaitingRoom({
                 );
               })}
             </AnimatePresence>
+            </div>
           </div>
 
           {/* Your name */}
