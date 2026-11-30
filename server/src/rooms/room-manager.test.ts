@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RoomManager } from "./room-manager.ts";
 import { FileRoomStore } from "./room-store.ts";
+import { appendChat } from "../chat.ts";
 import {
   CardType,
   GamePhase,
@@ -749,5 +750,51 @@ describe("online count", () => {
 
     first.players.find((p) => p.name === "Grace")!.connected = false;
     expect(manager.getOnlineCount()).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Chat in the snapshot
+// ---------------------------------------------------------------------------
+
+describe("chat in a snapshot", () => {
+  const sent = (n: number) => ({ id: `m${n}`, playerId: "p", name: "Ada", text: `line ${n}`, at: n });
+
+  it("keeps chat in the snapshot and restores it", () => {
+    const before = boot();
+    const game = startedGame(before, ["Ada", "Grace"]);
+    appendChat(game, sent(1));
+    appendChat(game, sent(2));
+    before.persist();
+
+    const after = boot();
+    after.restore();
+
+    expect(after.getRoom(game.id)!.chat).toEqual([sent(1), sent(2)]);
+  });
+
+  it("restores a room whose chat field is missing or malformed with no history, or only the valid lines", () => {
+    const cases: [unknown, ReturnType<typeof sent>[]][] = [
+      [undefined, []],
+      ["nope", []],
+      [{}, []],
+      [7, []],
+      [null, []],
+      [[{ id: 1 }], []],
+      [[sent(1), { nonsense: true }, sent(2)], [sent(1), sent(2)]],
+    ];
+    for (const [bad, expected] of cases) {
+      const before = boot();
+      const game = startedGame(before, ["Ada", "Grace"]);
+      before.persist();
+      const snapshot = JSON.parse(readFileSync(path, "utf8"));
+      if (bad === undefined) delete snapshot.rooms[0].chat;
+      else snapshot.rooms[0].chat = bad;
+      writeFileSync(path, JSON.stringify(snapshot));
+
+      const after = boot();
+      expect(after.restore()).toEqual([game.id]);
+      expect(after.getRoom(game.id)!.chat ?? []).toEqual(expected);
+    }
   });
 });

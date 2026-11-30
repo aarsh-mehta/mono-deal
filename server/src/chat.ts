@@ -62,3 +62,24 @@ export function appendChat(game: GameState, message: ChatMessage): void {
 export function chatOf(game: GameState): ChatMessage[] {
   return game.chat ?? [];
 }
+
+/**
+ * Chat out of a restored snapshot: anything that is not a list of well-formed
+ * messages is dropped (a bad field must not cost a room), and at most the last
+ * 100 are kept.
+ */
+export function sanitizeChat(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = raw.filter(
+    (m): m is ChatMessage =>
+      !!m &&
+      typeof m === "object" &&
+      typeof m.id === "string" &&
+      typeof m.playerId === "string" &&
+      typeof m.name === "string" &&
+      typeof m.text === "string" &&
+      typeof m.at === "number" &&
+      Number.isFinite(m.at),
+  );
+  return valid.slice(-CHAT_HISTORY_LIMIT);
+}

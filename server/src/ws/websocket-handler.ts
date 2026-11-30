@@ -18,6 +18,7 @@ import { getRandomBotName } from "../utils/bot-names.ts";
 import { devTools } from "../dev-tools.ts";
 import { NoticeService } from "../notice.ts";
 import { track } from "../analytics.ts";
+import { ChatRateLimiter, appendChat, chatOf, cleanChatText } from "../chat.ts";
 
 interface WSData {
   playerId: string | null;
@@ -58,6 +59,37 @@ export function createWebSocketHandlers(
 ) {
   function send(ws: GameWebSocket, message: ServerMessage): void {
     ws.send(JSON.stringify(message));
+  }
+
+  const chatLimiter = new ChatRateLimiter();
+
+  /** To the players of a room only: spectators do not get chat. */
+  function sendToPlayers(roomCode: string, message: ServerMessage): void {
+    const game = roomManager.getRoom(roomCode);
+    if (!game) return;
+    const json = JSON.stringify(message);
+    for (const player of game.players) {
+      playerSockets.get(player.id)?.send(json);
+    }
+  }
+
+  function handleChatSend(ws: GameWebSocket, rawText: unknown): void {
+    const { roomCode, playerId } = ws.data;
+    const game = roomCode ? roomManager.getRoom(roomCode) : null;
+    const player = game?.players.find((p) => p.id === playerId);
+    if (!roomCode || !playerId || !game || !player) {
+      throw new Error("Join a room to chat");
+    }
+    const text = cleanChatText(rawText);
+    if (text === null) throw new Error("Message must be 1 to 200 characters");
+    const now = Date.now();
+    if (!chatLimiter.allow(playerId, now)) {
+      throw new Error("You are sending messages too fast");
+    }
+    const message = { id: crypto.randomUUID(), playerId, name: player.name, text, at: now };
+    appendChat(game, message);
+    game.lastActivityAt = now;
+    sendToPlayers(roomCode, { type: "CHAT_MESSAGE", payload: { message } });
   }
 
   /**
@@ -234,6 +266,7 @@ export function createWebSocketHandlers(
     announcedTurn.delete(roomCode);
     for (const id of playerIds) {
       playerSockets.delete(id);
+      chatLimiter.forget(id);
     }
     for (const sock of spectatorSockets.get(roomCode) ?? []) {
       sock.data.spectatingRoom = null;
@@ -334,6 +367,10 @@ export function createWebSocketHandlers(
             msg.payload.cardId,
             msg.payload.color,
           );
+          break;
+
+        case "CHAT_SEND":
+          handleChatSend(ws, (msg.payload as { text?: unknown } | undefined)?.text);
           break;
 
         case "UPDATE_SETTINGS":
@@ -516,6 +553,7 @@ export function createWebSocketHandlers(
         state: toClientState(game, player.id),
       },
     });
+    send(ws, { type: "CHAT_HISTORY", payload: { messages: chatOf(game) } });
 
     // Somebody sitting back down after a dropped socket is not an arrival, and
     // announcing it would have the room applaud every flap.

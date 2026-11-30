@@ -8,6 +8,7 @@ import {
   hostOf,
 } from "../models/types.ts";
 import { GameEngine, MAX_PLAYERS } from "../engine/game-engine.ts";
+import { sanitizeChat } from "../chat.ts";
 import {
   type RoomStore,
   NullRoomStore,
@@ -101,6 +102,7 @@ export class RoomManager {
         dropped++;
         continue;
       }
+      game.chat = sanitizeChat((game as { chat?: unknown }).chat);
       if (!this.prepareRestoredRoom(game, now, downtime)) {
         dropped++;
         continue;
