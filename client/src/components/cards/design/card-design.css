@@ -136,15 +136,13 @@
    reads at about 8 px on screen (8 / 0.44 = 18 px would be exact at the
    96 px hand size; 16 px gives 7 px there and 8.7 px at 120 px, and is the
    widest that still fits the longest names), and the value badge stays
-   legible. Banner and badge boxes keep their position and size, so stacked
-   cards still reveal the banner (design y 30-92) the same way.
-
-   The printed rent tables (`.rentbox`, `.wild .table`) are NOT hidden here:
-   they scale down with the card exactly as the design draws them, and the
-   rents are what a player reads a card for. Only the small captions that
-   are secondary to the card are dropped. */
+   legible. What cannot be read at that size is dropped instead. Banner and
+   badge boxes keep their position and size, so stacked cards still reveal
+   the banner (design y 30-92) the same way. */
 .mdc[data-mini] .cap,
 .mdc[data-mini].act .desc em,
+.mdc[data-mini] .rentbox,
+.mdc[data-mini].wild .table,
 .mdc[data-mini].wild .banner .t3{display:none}
 
 .mdc[data-mini] .badge{font-size:20px}
