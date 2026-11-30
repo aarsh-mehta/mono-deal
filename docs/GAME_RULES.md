@@ -283,6 +283,11 @@ All action cards are played into the center discard pile to activate their effec
 - A **Sly Deal** or **Force Deal** **cannot** take a house or hotel from a complete set.
 - If a house or hotel is on the table but **not** attached to a complete set (because the set was broken up by payment), it can be taken by Sly Deal or Force Deal.
 
+### Moving a Wildcard Off a Built-On Set
+
+- If you move a wildcard out of a complete set that carries a house and hotel, and you hold a spare property of that colour in another group on your table, the spare takes the wildcard's place: the set stays complete and the house and hotel stay on it.
+- With no spare to fill the gap, the set is no longer complete and its house and hotel go to your bank.
+
 ### Moving Houses and Hotels (online house rule)
 
 - During your turn you can drag a house, or a house with its hotel, from one complete set to another complete set that can take it, or into your bank.

@@ -3262,6 +3262,74 @@ describe("GameEngine", () => {
       ).toThrow("Only wildcards can be rearranged");
     });
 
+    describe("a wildcard leaving a built-on set", () => {
+      /** Red, red and a red/dark-blue wildcard with a house and hotel, plus a red held apart. */
+      function builtRedSet(withSpare: boolean) {
+        const { state, engine } = startTestGame(2);
+        const player = currentPlayer(state);
+        const red1 = givePlayerCard(player, makeProperty(PropertyColor.Red));
+        const red2 = givePlayerCard(player, makeProperty(PropertyColor.Red));
+        const wild = givePlayerCard(
+          player,
+          makeWildcard([PropertyColor.Red, PropertyColor.DarkBlue]),
+        );
+        const house: Card = { id: "wl_house", type: CardType.House, value: 3 };
+        const hotel: Card = { id: "wl_hotel", type: CardType.Hotel, value: 4 };
+        for (const c of [red1, red2, wild]) {
+          player.hand = player.hand.filter((h) => h.id !== c.id);
+        }
+        player.properties.push({
+          color: PropertyColor.Red,
+          cards: [red1, red2, wild],
+          house,
+          hotel,
+        });
+        let spare: Card | null = null;
+        if (withSpare) {
+          spare = givePlayerCard(player, makeProperty(PropertyColor.Red));
+          player.hand = player.hand.filter((h) => h.id !== spare!.id);
+          player.properties.push({
+            color: PropertyColor.Red,
+            cards: [spare],
+            house: null,
+            hotel: null,
+          });
+        }
+        player.bank = [];
+        return { state, engine, player, wild, spare, house, hotel };
+      }
+
+      it("keeps the house and hotel when a spare card of that colour takes its place", () => {
+        const { state, engine, player, wild, spare, house, hotel } =
+          builtRedSet(true);
+
+        engine.rearrangeProperty(state, player.id, wild.id, PropertyColor.DarkBlue);
+
+        const reds = player.properties.filter((s) => s.color === PropertyColor.Red);
+        expect(reds).toHaveLength(1);
+        expect(reds[0]!.cards).toHaveLength(3);
+        expect(reds[0]!.cards.some((c) => c.id === spare!.id)).toBe(true);
+        expect(reds[0]!.house?.id).toBe(house.id);
+        expect(reds[0]!.hotel?.id).toBe(hotel.id);
+        expect(player.bank.some((c) => c.id === house.id || c.id === hotel.id)).toBe(false);
+        const blue = player.properties.find((s) => s.color === PropertyColor.DarkBlue);
+        expect(blue?.cards.map((c) => c.id)).toEqual([wild.id]);
+      });
+
+      it("still banks the house and hotel when nothing can take its place", () => {
+        const { state, engine, player, wild, house, hotel } = builtRedSet(false);
+
+        engine.rearrangeProperty(state, player.id, wild.id, PropertyColor.DarkBlue);
+
+        const reds = player.properties.filter((s) => s.color === PropertyColor.Red);
+        expect(reds).toHaveLength(1);
+        expect(reds[0]!.cards).toHaveLength(2);
+        expect(reds[0]!.house).toBeNull();
+        expect(reds[0]!.hotel).toBeNull();
+        expect(player.bank.map((c) => c.id).sort()).toEqual([hotel.id, house.id].sort());
+      });
+    });
+
     it("card cannot be used for invalid color", () => {
       const { state, engine } = startTestGame(2);
       const player = currentPlayer(state);

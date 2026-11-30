@@ -1981,13 +1981,17 @@ export class GameEngine {
       throw new Error("Already played maximum cards this turn");
     }
 
-    // Now safe to remove and re-add
-    this.removePropertyFromPlayer(player, cardId);
+    // Now safe to remove and re-add. A house and hotel stay on the set the
+    // wildcard leaves for now: a spare card of that colour held in another group
+    // may take its place when the colour is regrouped, which keeps the set
+    // complete. Whatever is still on an incomplete set afterwards goes to the bank.
+    this.removePropertyFromPlayer(player, cardId, true);
     this.addPropertyToPlayer(player, card, toColor, false, createNewSet);
 
     // After moving the wildcard, regroup any orphaned properties of the old color
-    if (currentColor !== PropertyColor.Unassigned && currentColor !== toColor) {
-      this.regroupProperties(player, currentColor);
+    if (currentColor !== PropertyColor.Unassigned) {
+      if (currentColor !== toColor) this.regroupProperties(player, currentColor);
+      this.bankBuildingsOnIncompleteSets(player, currentColor);
     }
 
     // A flip can complete the winning set; settle that before the move it
@@ -2485,13 +2489,23 @@ export class GameEngine {
     }
   }
 
-  private removePropertyFromPlayer(player: Player, cardId: string): Card {
+  /**
+   * Takes a property off the table. A house and hotel on a set that is no longer
+   * complete go to the bank, unless `keepBuildings` leaves them on the set for
+   * the caller to settle (a set left with no cards cannot hold them, so they
+   * are banked either way).
+   */
+  private removePropertyFromPlayer(
+    player: Player,
+    cardId: string,
+    keepBuildings = false,
+  ): Card {
     for (const set of player.properties) {
       const idx = set.cards.findIndex((c) => c.id === cardId);
       if (idx !== -1) {
         const [card] = set.cards.splice(idx, 1);
         // If set becomes empty, remove it. If it had house/hotel and is no longer complete, orphan them.
-        if (!isSetComplete(set)) {
+        if (!isSetComplete(set) && (!keepBuildings || set.cards.length === 0)) {
           if (set.house) {
             // Orphan the house — put it in a standalone property "slot"
             player.bank.push(set.house);
@@ -2509,6 +2523,24 @@ export class GameEngine {
       }
     }
     throw new Error("Card not found in properties");
+  }
+
+  /** A house or hotel on a set of this colour that is not complete goes to the bank. */
+  private bankBuildingsOnIncompleteSets(
+    player: Player,
+    color: PropertyColor,
+  ): void {
+    for (const set of player.properties) {
+      if (set.color !== color || isSetComplete(set)) continue;
+      if (set.house) {
+        player.bank.push(set.house);
+        set.house = null;
+      }
+      if (set.hotel) {
+        player.bank.push(set.hotel);
+        set.hotel = null;
+      }
+    }
   }
 
   /**
