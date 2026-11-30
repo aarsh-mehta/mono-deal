@@ -340,6 +340,16 @@ export interface TurnState {
   responseExpiresAt?: number | null;
 }
 
+/** One line of a room's text chat. */
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  /** The sender's seat name when they sent it. */
+  name: string;
+  text: string;
+  at: number;
+}
+
 export interface GameState {
   id: string;
   players: Player[];
@@ -356,6 +366,8 @@ export interface GameState {
   gameEndedBroadcasted?: boolean;
   /** Public rooms are listed in the lobby browser and can be spectated. */
   isPublic: boolean;
+  /** The room's recent chat (never sent with the game state). */
+  chat?: ChatMessage[];
 }
 
 /** A public room as shown in the lobby browser. Never includes card data. */
@@ -405,7 +417,8 @@ export function toClientState(
   state: GameState,
   forPlayerId: string,
 ): ClientGameState {
-  const { deck, players, ...rest } = state;
+  // The draw pile is never sent; chat has its own messages.
+  const { deck, players, chat: _chat, ...rest } = state;
   return {
     ...rest,
     deckCount: deck.length,
@@ -426,6 +439,7 @@ export function toClientState(
 // WebSocket message types
 
 export type ClientMessage =
+  | { type: "CHAT_SEND"; payload: { text: string } }
   | {
       type: "JOIN_ROOM";
       // playerId is the caller's previous seat, if it has one. Optional: a
@@ -592,4 +606,6 @@ export type ServerMessage =
       type: "SPECTATING";
       payload: { roomCode: string; state: ClientGameState };
     }
-  | { type: "SPECTATE_ENDED"; payload: { reason: string } };
+  | { type: "SPECTATE_ENDED"; payload: { reason: string } }
+  | { type: "CHAT_MESSAGE"; payload: { message: ChatMessage } }
+  | { type: "CHAT_HISTORY"; payload: { messages: ChatMessage[] } };
