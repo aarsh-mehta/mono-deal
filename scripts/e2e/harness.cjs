@@ -26,8 +26,10 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER_DIR = path.join(ROOT, 'server');
 const CLIENT_DIR = path.join(ROOT, 'client');
 
-const SERVER_PORT = 3000;
-const CLIENT_PORT = 5173;
+// Override to run next to another stack (E2E_SERVER_PORT is also what
+// client/vite.config.ts proxies to).
+const SERVER_PORT = Number(process.env.E2E_SERVER_PORT || 3000);
+const CLIENT_PORT = Number(process.env.E2E_CLIENT_PORT || 5173);
 const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 // Everything the browser talks to goes through Vite, which proxies /api and
 // /ws to the server (client/vite.config.ts), so the harness takes that route
@@ -94,6 +96,18 @@ async function stop({ child }) {
   clearTimeout(killer);
 }
 
+/** `vite build` into client/dist; rejects with the tail of its output. */
+function build(vite) {
+  return new Promise((resolve, reject) => {
+    // E2E_BUILD_ARGS="--minify false" keeps function names for CPU profiles.
+    const extra = (process.env.E2E_BUILD_ARGS || '').split(' ').filter(Boolean);
+    const proc = start('vite build', vite, ['build', ...extra], { cwd: CLIENT_DIR, env: {} });
+    proc.child.once('exit', (code) =>
+      code === 0 ? resolve() : reject(new Error(`vite build failed:\n${proc.tail.join('\n')}`)),
+    );
+  });
+}
+
 async function answers(url) {
   try {
     await fetch(url, { signal: AbortSignal.timeout(1000) });
@@ -128,8 +142,13 @@ async function waitUntilUp(url, { label, child, tail }, timeoutMs = 90_000) {
  * memory only) and the Vite dev server on :5173. Both are always killed
  * afterwards, whether `fn` returns, throws or the process is interrupted.
  * Resolves to whatever `fn` returns.
+ *
+ * `prod: true` (or E2E_PROD=1) serves the production build instead of the
+ * dev server: `vite build`, then `vite preview` on the same port with the
+ * same /api and /ws proxy. Measure performance that way; React's dev build
+ * is several times slower and holds extra memory.
  */
-async function withStack(fn) {
+async function withStack(fn, { prod = process.env.E2E_PROD === '1' } = {}) {
   // Another server already on these ports would answer our health check and
   // we would stage games on it instead.
   for (const [port, url] of [
@@ -175,10 +194,13 @@ async function withStack(fn) {
       },
     });
     procs.push(server);
-    const client = start('vite', vite, ['--port', String(CLIENT_PORT), '--strictPort'], {
-      cwd: CLIENT_DIR,
-      env: {},
-    });
+    if (prod) await build(vite);
+    const client = start(
+      'vite',
+      vite,
+      [...(prod ? ['preview'] : []), '--port', String(CLIENT_PORT), '--strictPort'],
+      { cwd: CLIENT_DIR, env: { E2E_SERVER_PORT: String(SERVER_PORT) } },
+    );
     procs.push(client);
 
     await Promise.all([

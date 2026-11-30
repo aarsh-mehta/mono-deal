@@ -6,6 +6,7 @@
 // Replaces re-using <PlayerArea> for these slots, which carried the old
 // hand+bank+stats chrome we don't want here.
 
+import { memo } from "react";
 import type {
   BuildingDestination,
   ClientPlayer,
@@ -44,7 +45,14 @@ interface PlayerBoardProps {
   wrap?: boolean;
 }
 
-export function PlayerBoard({
+/**
+ * Memoised: a server update changes one player's table at most, and the store
+ * hands every unchanged player (and the settings) back with the same
+ * identity, so only the board that changed re-renders. Callers pass stable
+ * handlers (see useLatestCallback); a handler rebuilt each render re-renders
+ * the board every time.
+ */
+export const PlayerBoard = memo(function PlayerBoard({
   player,
   isYou,
   isCurrentTurn,
@@ -130,7 +138,7 @@ export function PlayerBoard({
       />
     </div>
   );
-}
+});
 
 /**
  * Compute a player's "complete sets" count, respecting the allowDuplicateSets

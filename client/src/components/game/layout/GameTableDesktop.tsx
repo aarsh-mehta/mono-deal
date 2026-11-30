@@ -4,6 +4,7 @@
 // pin to the bottom in a gold platter.
 
 import { useRef } from "react";
+import { useLatestCallback } from "../../../hooks/useLatestCallback";
 import type {
   BuildingDestination,
   ClientGameState,
@@ -479,6 +480,10 @@ function YourTableGrid({
     setToast,
     setDraggingCard,
   });
+  // A fixed identity, so the (memoised) board is not re-rendered by it.
+  const onBoardDragActiveChange = useLatestCallback(
+    boardHandlers.onDragActiveChange,
+  );
 
   return (
     <div
@@ -519,7 +524,7 @@ function YourTableGrid({
           onRearrangeProperty={onRearrangeProperty}
           onMoveBuilding={onMoveBuilding}
           buildingMovesLeft={buildingMovesLeft}
-          onDragActiveChange={boardHandlers.onDragActiveChange}
+          onDragActiveChange={onBoardDragActiveChange}
         />
       </div>
       <div

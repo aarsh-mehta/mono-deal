@@ -132,7 +132,10 @@ export function createApiRoutes(roomManager: RoomManager, notices: NoticeService
     return c.json({ notice: null, serverNow: Date.now() });
   });
 
-  // Serve mp3 files (with Range-request support for HTMLAudioElement)
+  // Serve mp3 files (with Range-request support for HTMLAudioElement). A file
+  // never changes under its name, so browsers may keep it: without this every
+  // visit downloaded 6-9 MB of music again.
+  const MP3_CACHE = "public, max-age=31536000, immutable";
   api.get("/assets/mp3/soundtracks/:filename", async (c) => {
     const filename = c.req.param("filename");
     try {
@@ -161,6 +164,7 @@ export function createApiRoutes(roomManager: RoomManager, notices: NoticeService
               "Content-Length": String(chunkSize),
               "Content-Range": `bytes ${start}-${end}/${fileSize}`,
               "Accept-Ranges": "bytes",
+              "Cache-Control": MP3_CACHE,
             },
           });
         }
@@ -171,6 +175,7 @@ export function createApiRoutes(roomManager: RoomManager, notices: NoticeService
           "Content-Type": "audio/mpeg",
           "Content-Length": String(fileSize),
           "Accept-Ranges": "bytes",
+          "Cache-Control": MP3_CACHE,
         },
       });
     } catch (error) {

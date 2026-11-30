@@ -1,11 +1,13 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
 import {
   type ClientGameState,
   type GameSettings,
   DEFAULT_SETTINGS as DEFAULT_GAME_SETTINGS,
 } from "../types/game";
 import { themes, type ThemeName } from "../theme/colors";
+import { shareStructure } from "../utils/share-structure";
+import { skipUnchangedWrites } from "../utils/skip-unchanged-writes";
 
 /** Default to dialectical mode on the coopoly.deal domain. */
 const isCoopolyDomain =
@@ -84,7 +86,10 @@ export const useGameStore = create<GameStore>()(
       setPlayer: (id, name) => set({ playerId: id, playerName: name }),
       setPlayerName: (name) => set({ playerName: name }),
       setRoomCode: (code) => set({ roomCode: code }),
-      setGameState: (state) => set({ gameState: state }),
+      // Each update is freshly parsed JSON; keeping the parts that did not
+      // change lets memoised components skip them (see shareStructure).
+      setGameState: (state) =>
+        set((s) => ({ gameState: shareStructure(s.gameState, state) })),
       setSpectating: (spectating) => set({ isSpectating: spectating }),
       setError: (error) => set({ error }),
       setToast: (toast) => set({ toast }),
@@ -131,6 +136,9 @@ export const useGameStore = create<GameStore>()(
     }),
     {
       name: "coopoly-settings",
+      // zustand saves after every change to the store, and a server update
+      // is one; only write when a saved setting actually changed.
+      storage: createJSONStorage(() => skipUnchangedWrites(localStorage)),
       // Migrate removed themes (e.g. "burgundy") → default on rehydrate.
       // Force socialist theme off on monopolydeal.online even if persisted.
       merge: (persisted, current) => {

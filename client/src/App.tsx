@@ -583,6 +583,28 @@ function AppMain() {
     }, 100);
   }, [send, disconnect, reset, connect, navigate]);
 
+  // Stable, so the memoised table boards that receive them are not
+  // re-rendered by every server update.
+  const handleRearrangeProperty = useCallback(
+    (cardId: string, toColor: string, createNewSet?: boolean) => {
+      sendOnce(`flip:${cardId}:${toColor}`, {
+        type: "REARRANGE_PROPERTY",
+        payload: { cardId, toColor, createNewSet },
+      });
+    },
+    [sendOnce],
+  );
+
+  const handleMoveBuilding = useCallback(
+    (cardId: string, to: unknown) => {
+      sendOnce(`building:${cardId}`, {
+        type: "MOVE_BUILDING",
+        payload: { cardId, to },
+      });
+    },
+    [sendOnce],
+  );
+
   const handleResign = useCallback(() => {
     send({ type: "RESIGN" });
   }, [send]);
@@ -783,18 +805,8 @@ function AppMain() {
                     payload,
                   });
                 }}
-                onRearrangeProperty={(cardId, toColor, createNewSet) => {
-                  sendOnce(`flip:${cardId}:${toColor}`, {
-                    type: "REARRANGE_PROPERTY",
-                    payload: { cardId, toColor, createNewSet },
-                  });
-                }}
-                onMoveBuilding={(cardId, to) => {
-                  sendOnce(`building:${cardId}`, {
-                    type: "MOVE_BUILDING",
-                    payload: { cardId, to },
-                  });
-                }}
+                onRearrangeProperty={handleRearrangeProperty}
+                onMoveBuilding={handleMoveBuilding}
                 onAssignReceivedWildcard={(cardId, color) => {
                   sendOnce(`assign:${cardId}`, {
                     type: "ASSIGN_RECEIVED_WILDCARD",

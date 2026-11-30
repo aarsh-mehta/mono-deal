@@ -4,7 +4,7 @@
 //   MiniPile    — compact deck/discard for tight spots (mobile you-strip)
 //   PropertySetsRow — responsive grid of PropertySetDisplay stacks, with bank as first cell
 
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PropertySetDisplay } from "../PropertySetDisplay";
 import { CardBack, GameCard } from "../../cards/GameCard";
@@ -28,7 +28,9 @@ interface BankStackProps {
   useSocialistTheme?: boolean;
 }
 
-export function BankStack({ cards, compact = false, useSocialistTheme = false }: BankStackProps) {
+// Memoised: the bank only changes when cards go in or out, and the store keeps
+// the array's identity otherwise (see shareStructure).
+export const BankStack = memo(function BankStack({ cards, compact = false, useSocialistTheme = false }: BankStackProps) {
   const { t } = useI18n();
   const total = cards.reduce((a, b) => a + b.value, 0);
   // Sort descending so the largest denomination shows on top.
@@ -156,7 +158,7 @@ export function BankStack({ cards, compact = false, useSocialistTheme = false }:
       </div>
     </div>
   );
-}
+});
 
 // ────────────────────────────────────────────────────────────────────
 // CardStack — generic deck/discard pile.
