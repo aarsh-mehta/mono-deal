@@ -4,7 +4,7 @@
 //   MiniPile    — compact deck/discard for tight spots (mobile you-strip)
 //   PropertySetsRow — responsive grid of PropertySetDisplay stacks, with bank as first cell
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PropertySetDisplay } from "../PropertySetDisplay";
 import { CardBack, GameCard } from "../../cards/GameCard";
@@ -477,6 +477,21 @@ export function PropertySetsRow({
   useLayoutEffect(() => {
     draggingRef.current = isDragInProgress;
   }, [isDragInProgress]);
+  const heldRef = useRef<{
+    ro: ResizeObserver;
+    timer?: ReturnType<typeof setTimeout>;
+    shift: number;
+  } | null>(null);
+  const releaseHold = useCallback(() => {
+    const row = rowRef.current;
+    const h = heldRef.current;
+    if (h) {
+      h.ro.disconnect();
+      clearTimeout(h.timer);
+    }
+    heldRef.current = null;
+    if (row) row.style.transform = "";
+  }, []);
   const [roomBeside, setRoomBeside] = useState(false);
   const slotBeside = roomBeside && !wrap && touchDropEnabled;
   useLayoutEffect(() => {
@@ -493,7 +508,8 @@ export function PropertySetsRow({
       const inner =
         box.getBoundingClientRect().right -
         parseFloat(getComputedStyle(box).paddingRight);
-      const room = (inner - row.getBoundingClientRect().right) / zoomScaleOf(row);
+      const held = heldRef.current?.shift ?? 0; // the row's own hold, see below
+      const room = (inner - (row.getBoundingClientRect().right - held)) / zoomScaleOf(row);
       setRoomBeside(room >= gap + cellW);
     };
     // Also fires once straight away, before the first paint.
@@ -502,6 +518,40 @@ export function PropertySetsRow({
     ro.observe(box);
     return () => ro.disconnect();
   }, [wrap, touchDropEnabled, gap, cellW]);
+
+  // When there is no room beside the row, the "+ NEW" cell joins it, and a
+  // row that is centred (or, once it no longer fits its box, left-aligned)
+  // slides sideways as it grows: the bank, which the finger is aiming at, ends
+  // up where a set was, and the drop lands on that. So for as long as the
+  // cell is there the row is held where it was: a translate, in screen px
+  // turned into layout px, that cancels whatever its left edge has moved by.
+  // (React never writes this element's transform.) The cell is measured
+  // from zero width, so the left edge at the first commit is the rest one;
+  // it animates in and out, and the hold follows it, then lets go once the
+  // cell is gone.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || wrap || !touchDropEnabled) return;
+    if (isDragInProgress) {
+      releaseHold();
+      const k = zoomScaleOf(row);
+      const left0 = row.getBoundingClientRect().left;
+      const held = {
+        shift: 0,
+        ro: new ResizeObserver(() => {
+          const natural = row.getBoundingClientRect().left - held.shift;
+          held.shift = left0 - natural;
+          row.style.transform = held.shift === 0 ? "" : `translateX(${held.shift / k}px)`;
+        }),
+      } as NonNullable<typeof heldRef.current>;
+      held.ro.observe(row);
+      heldRef.current = held;
+    } else if (heldRef.current) {
+      // The cell is animating out: keep holding until it is gone.
+      heldRef.current.timer = setTimeout(releaseHold, 300);
+    }
+  }, [isDragInProgress, wrap, touchDropEnabled, releaseHold]);
+  useLayoutEffect(() => releaseHold, [releaseHold]);
   const hasBank = Array.isArray(bank) && bank.length > 0;
   // Show the bank cell whenever the player can interact with this board
   // (their own table) — even when empty — so it can serve as a touch
