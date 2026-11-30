@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CHAT_RATE_WINDOW_MS, canSendChat, recordSend } from "./chat";
+import { CHAT_RATE_WINDOW_MS, canSendChat, clampChat, recordSend } from "./chat";
 
 describe("canSendChat", () => {
   test("allows a send while fewer than 5 fall in the last 10 seconds", () => {
@@ -26,5 +26,21 @@ describe("recordSend", () => {
     const now = 50_000;
     const out = recordSend([now - CHAT_RATE_WINDOW_MS - 1, now - 5_000], now);
     expect(out).toEqual([now - 5_000, now]);
+  });
+});
+
+describe("clampChat", () => {
+  test("keeps up to 200 characters, counting emoji and combined characters once", () => {
+    expect(clampChat("😀".repeat(200))).toBe("😀".repeat(200));
+    expect(clampChat("अ".repeat(200))).toBe("अ".repeat(200));
+    expect(clampChat("hello")).toBe("hello");
+  });
+
+  test("cuts at 200 characters without splitting an emoji", () => {
+    expect(clampChat("😀".repeat(201))).toBe("😀".repeat(200));
+    const cut = clampChat("a".repeat(199) + "😀😀");
+    expect(Array.from(cut)).toHaveLength(200);
+    expect(cut.endsWith("😀")).toBe(true);
+    expect(cut.charCodeAt(cut.length - 1) >= 0xdc00 && cut.charCodeAt(cut.length - 1) <= 0xdfff).toBe(true);
   });
 });

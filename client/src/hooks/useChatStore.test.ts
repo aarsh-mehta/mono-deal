@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_STORE_LIMIT, useChatStore } from "./useChatStore";
+import { canSendChat } from "../utils/chat";
 import type { ChatMessage } from "../types/game";
 
 const msg = (n: number, playerId = "other"): ChatMessage => ({
@@ -63,5 +64,23 @@ describe("useChatStore", () => {
     store.setOpen(true);
     store.reset();
     expect(useChatStore.getState()).toMatchObject({ messages: [], unread: 0, open: false });
+  });
+
+  test("send times outlive the panel, so closing it does not reset the rate limit", () => {
+    const store = useChatStore.getState();
+    const t = 1_000_000;
+    store.setOpen(true);
+    for (let i = 0; i < 5; i++) store.recordSent(t + i);
+    store.setOpen(false);
+    store.setOpen(true);
+    expect(canSendChat(useChatStore.getState().sentAt, t + 100)).toBe(false);
+    expect(canSendChat(useChatStore.getState().sentAt, t + 10_100)).toBe(true);
+  });
+
+  test("reset forgets send times too", () => {
+    const store = useChatStore.getState();
+    for (let i = 0; i < 5; i++) store.recordSent(i);
+    store.reset();
+    expect(useChatStore.getState().sentAt).toEqual([]);
   });
 });

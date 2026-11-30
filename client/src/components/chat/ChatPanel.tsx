@@ -2,11 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Send, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import type { ChatMessage } from "../../types/game";
-import {
-  CHAT_MAX_LENGTH,
-  canSendChat,
-  recordSend,
-} from "../../utils/chat";
+import { canSendChat, clampChat } from "../../utils/chat";
+import { useChatStore } from "../../hooks/useChatStore";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -33,7 +30,6 @@ export function ChatPanel({
   const { t } = useI18n();
   const [text, setText] = useState("");
   const [slowDown, setSlowDown] = useState(false);
-  const sentAt = useRef<number[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
 
   // Newest message in view whenever one arrives or the panel opens.
@@ -60,11 +56,11 @@ export function ChatPanel({
     const body = text.trim();
     if (!body) return;
     const now = Date.now();
-    if (!canSendChat(sentAt.current, now)) {
+    if (!canSendChat(useChatStore.getState().sentAt, now)) {
       setSlowDown(true);
       return;
     }
-    sentAt.current = recordSend(sentAt.current, now);
+    useChatStore.getState().recordSent(now);
     onSend(body);
     setText("");
   };
@@ -184,11 +180,12 @@ export function ChatPanel({
               data-testid="chat-input"
               type="text"
               value={text}
-              maxLength={CHAT_MAX_LENGTH}
               placeholder={t.chat.placeholder}
               enterKeyHint="send"
               autoComplete="off"
-              onChange={(e) => setText(e.target.value)}
+              // Counted in characters, as the server counts them: maxLength would count
+              // UTF-16 units and stop an emoji line at half the length.
+              onChange={(e) => setText(clampChat(e.target.value))}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
