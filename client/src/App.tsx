@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useGameStore } from "./hooks/useGameStore";
+import { useChatStore } from "./hooks/useChatStore";
 import { getTheme } from "./theme/colors";
 import { hostOf } from "./utils/host";
 import { createSendGuard } from "./utils/send-guard";
@@ -213,6 +214,16 @@ function AppMain() {
           setGameState(msg.payload.state);
           setIsReconnecting(false);
           navigate(`/spectate/${msg.payload.roomCode}`, { replace: true });
+          break;
+
+        case "CHAT_MESSAGE":
+          useChatStore
+            .getState()
+            .addMessage(msg.payload.message, useGameStore.getState().playerId);
+          break;
+
+        case "CHAT_HISTORY":
+          useChatStore.getState().setHistory(msg.payload.messages);
           break;
 
         case "SPECTATE_ENDED":
@@ -603,6 +614,16 @@ function AppMain() {
       });
     },
     [sendOnce],
+  );
+
+  // Leaving a room empties its chat; joining another room replaces it with that
+  // room's history (CHAT_HISTORY), so nothing else has to clear it.
+  useEffect(
+    () =>
+      useGameStore.subscribe((state, prev) => {
+        if (prev.roomCode && !state.roomCode) useChatStore.getState().reset();
+      }),
+    [],
   );
 
   const handleResign = useCallback(() => {

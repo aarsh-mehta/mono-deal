@@ -582,6 +582,15 @@ export interface ServerNotice {
   showCountdown?: boolean;
 }
 
+/** One line of a room's text chat. */
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  name: string;
+  text: string;
+  at: number;
+}
+
 export type ServerMessage =
   | {
       type: "ROOM_JOINED";
@@ -607,4 +616,6 @@ export type ServerMessage =
       type: "SPECTATING";
       payload: { roomCode: string; state: ClientGameState };
     }
-  | { type: "SPECTATE_ENDED"; payload: { reason: string } };
+  | { type: "SPECTATE_ENDED"; payload: { reason: string } }
+  | { type: "CHAT_MESSAGE"; payload: { message: ChatMessage } }
+  | { type: "CHAT_HISTORY"; payload: { messages: ChatMessage[] } };
