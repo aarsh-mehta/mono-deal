@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, type ReactNode } from "react";
 import { Settings, Hourglass, Eye } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { GoldStar } from "../../ui/GoldStar";
+import { useChatSlot } from "../../../hooks/useChatSlot";
 
 // ────────────────────────────────────────────────────────────────────
 // IconButton — small dark glass button (Music / Settings / nav arrows).
@@ -75,9 +76,11 @@ export function TopBar({
 }: TopBarProps) {
   const { t } = useI18n();
   const [confirmResign, setConfirmResign] = useState(false);
+  const setChatSlot = useChatSlot((s) => s.setSlot);
 
   return (
     <div
+      data-testid="top-bar"
       style={{
         position: "absolute",
         top: 0,
@@ -181,6 +184,9 @@ export function TopBar({
             {t.game.dev}
           </button>
         )}
+        {/* The chat button renders here (see ChatDock), so it takes no room
+            from the board, bank or hand. Empty, it takes no space at all. */}
+        <div ref={setChatSlot} style={{ display: "contents" }} />
         <IconButton title={t.game.settings} onClick={onSettings}>
           <Settings size={14} />
         </IconButton>

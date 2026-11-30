@@ -116,6 +116,20 @@ const offenders = (page) =>
     return out;
   });
 
+/** On the table the button sits in the top bar, so it never lies over the board, bank or hand however full they get. */
+async function checkInTopBar(page, label) {
+  const result = await page.evaluate(() => {
+    const btn = document.querySelector('[data-testid="chat-button"]');
+    const bar = document.querySelector('[data-testid="top-bar"]');
+    if (!btn || !bar) return { ok: false, why: btn ? 'no top bar' : 'no button' };
+    const b = btn.getBoundingClientRect();
+    const r = bar.getBoundingClientRect();
+    const ok = b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1;
+    return { ok, why: ok ? '' : `button ${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)} vs bar ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}` };
+  });
+  check(result.ok, `${label}: the chat button sits in the top bar`, result.why);
+}
+
 async function startFromWaitingRoom(page) {
   await page.getByRole('button', { name: /start game/i }).click();
   await page.waitForFunction(() => document.querySelector('[data-fan-hand]'), null, { timeout: 20000 });
@@ -193,12 +207,15 @@ async function scenarioTable(browser) {
   await button(desktop).waitFor({ timeout: 10000 });
   await startFromWaitingRoom(desktop);
   await overlapAndPanel(desktop, 'table (desktop)', DESKTOP);
+  await checkInTopBar(desktop, 'table (desktop)');
 
   // Messages arriving while the panel is closed leave the table alone.
   await desktop.evaluate(() => {
     window.__mut = 0;
     const root = document.querySelector('[data-zoom-scale]');
-    new MutationObserver((records) => (window.__mut += records.length)).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    // The chat button lives in the top bar now, so its own unread dot is not a table change.
+    const own = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest('[data-testid="chat-button"]');
+    new MutationObserver((records) => (window.__mut += records.filter((r) => !own(r.target)).length)).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
   });
   await sleep(3000);
   const control = await desktop.evaluate(() => window.__mut);
@@ -215,6 +232,7 @@ async function scenarioTable(browser) {
   const phone = await openGame(browser, staged, PHONE_VIEWPORT, { ...PHONE_OPTIONS, route: 'game' });
   await button(phone).waitFor({ timeout: 10000 });
   await overlapAndPanel(phone, 'table (phone)', PHONE_VIEWPORT);
+  await checkInTopBar(phone, 'table (phone)');
   await phone.context().close();
 
   // A spectator of the public room gets no chat.
