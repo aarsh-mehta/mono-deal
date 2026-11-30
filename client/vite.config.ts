@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { readFileSync } from 'fs'
+import { execSync } from 'child_process'
 import { resolve } from 'path'
 
 // Where the dev and preview servers proxy /api and /ws. Only the e2e harness
@@ -13,11 +14,38 @@ const pkg = JSON.parse(
   readFileSync(resolve(__dirname, '../package.json'), 'utf-8'),
 )
 
+// One id per build. The page carries it and version.json repeats it, so a page
+// that finds a different id on the server knows it is out of date.
+function resolveBuildId(): string {
+  const fromEnv = process.env.BUILD_ID ?? process.env.VERCEL_GIT_COMMIT_SHA
+  if (fromEnv) return fromEnv
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim()
+    return `${sha}-${Date.now().toString(36)}`
+  } catch {
+    return Date.now().toString(36)
+  }
+}
+const buildId = resolveBuildId()
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __BUILD_ID__: JSON.stringify(buildId),
   },
   plugins: [
+    {
+      name: 'emit-version-json',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'version.json',
+          source: JSON.stringify({ build: buildId }),
+        })
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
