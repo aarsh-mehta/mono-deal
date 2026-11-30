@@ -484,4 +484,14 @@ export const te: Translations = {
     seconds: "{s} సె",
     dismiss: "మూసివేయి",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "చాట్",
+    open: "చాట్ తెరవండి",
+    close: "చాట్ మూసివేయండి",
+    placeholder: "సందేశం టైప్ చేయండి",
+    send: "పంపండి",
+    empty: "ఇంకా సందేశాలు లేవు",
+    tooFast: "కొంచెం నెమ్మదిగా",
+  },
 };

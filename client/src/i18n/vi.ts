@@ -482,4 +482,14 @@ export const vi: Translations = {
     seconds: "{s} giây",
     dismiss: "Đóng",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "Trò chuyện",
+    open: "Mở trò chuyện",
+    close: "Đóng trò chuyện",
+    placeholder: "Nhập tin nhắn",
+    send: "Gửi",
+    empty: "Chưa có tin nhắn",
+    tooFast: "Chậm lại một chút",
+  },
 };

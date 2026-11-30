@@ -502,4 +502,14 @@ export const ta: Translations = {
     seconds: "{s} வி",
     dismiss: "மூடு",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "அரட்டை",
+    open: "அரட்டையைத் திற",
+    close: "அரட்டையை மூடு",
+    placeholder: "செய்தியை உள்ளிடவும்",
+    send: "அனுப்பு",
+    empty: "இன்னும் செய்திகள் இல்லை",
+    tooFast: "சற்று மெதுவாக",
+  },
 };

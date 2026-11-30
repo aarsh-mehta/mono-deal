@@ -489,4 +489,14 @@ export const ur: Translations = {
     seconds: "{s} سیکنڈ",
     dismiss: "بند کریں",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "چیٹ",
+    open: "چیٹ کھولیں",
+    close: "چیٹ بند کریں",
+    placeholder: "پیغام لکھیں",
+    send: "بھیجیں",
+    empty: "ابھی کوئی پیغام نہیں",
+    tooFast: "ذرا آہستہ",
+  },
 };

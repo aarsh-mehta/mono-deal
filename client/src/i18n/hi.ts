@@ -494,4 +494,14 @@ export const hi: Translations = {
     seconds: "{s} से",
     dismiss: "हटाएँ",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "चैट",
+    open: "चैट खोलें",
+    close: "चैट बंद करें",
+    placeholder: "संदेश लिखें",
+    send: "भेजें",
+    empty: "अभी कोई संदेश नहीं",
+    tooFast: "थोड़ा धीमे",
+  },
 };

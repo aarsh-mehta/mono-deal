@@ -34,6 +34,15 @@ export type Locale =
   | "id";
 
 export interface Translations {
+  chat: {
+    title: string;
+    open: string;
+    close: string;
+    placeholder: string;
+    send: string;
+    empty: string;
+    tooFast: string;
+  };
   lobby: {
     title: string;
     subtitle: string;

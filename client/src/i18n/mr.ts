@@ -485,4 +485,14 @@ export const mr: Translations = {
     seconds: "{s} से",
     dismiss: "बंद करा",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "चॅट",
+    open: "चॅट उघडा",
+    close: "चॅट बंद करा",
+    placeholder: "संदेश लिहा",
+    send: "पाठवा",
+    empty: "अजून संदेश नाहीत",
+    tooFast: "थोडे हळू",
+  },
 };

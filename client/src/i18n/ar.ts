@@ -479,4 +479,14 @@ export const ar: Translations = {
     seconds: "{s} ث",
     dismiss: "إغلاق",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "الدردشة",
+    open: "فتح الدردشة",
+    close: "إغلاق الدردشة",
+    placeholder: "اكتب رسالة",
+    send: "إرسال",
+    empty: "لا توجد رسائل بعد",
+    tooFast: "تمهّل قليلاً",
+  },
 };

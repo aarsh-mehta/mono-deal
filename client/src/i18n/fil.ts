@@ -500,4 +500,14 @@ export const fil: Translations = {
     seconds: "{s} seg",
     dismiss: "Isara",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "Chat",
+    open: "Buksan ang chat",
+    close: "Isara ang chat",
+    placeholder: "Mag-type ng mensahe",
+    send: "Ipadala",
+    empty: "Wala pang mensahe",
+    tooFast: "Dahan-dahan lang",
+  },
 };

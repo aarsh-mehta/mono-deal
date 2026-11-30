@@ -483,4 +483,14 @@ export const bn: Translations = {
     seconds: "{s} সে",
     dismiss: "বন্ধ করুন",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "চ্যাট",
+    open: "চ্যাট খুলুন",
+    close: "চ্যাট বন্ধ করুন",
+    placeholder: "একটি বার্তা লিখুন",
+    send: "পাঠান",
+    empty: "এখনও কোনো বার্তা নেই",
+    tooFast: "একটু ধীরে",
+  },
 };

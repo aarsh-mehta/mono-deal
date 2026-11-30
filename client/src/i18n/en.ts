@@ -484,4 +484,14 @@ export const en: Translations = {
     seconds: "{s}s",
     dismiss: "Dismiss",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "Chat",
+    open: "Open chat",
+    close: "Close chat",
+    placeholder: "Type a message",
+    send: "Send",
+    empty: "No messages yet",
+    tooFast: "Slow down a little",
+  },
 };

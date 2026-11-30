@@ -492,4 +492,14 @@ export const ptBR: Translations = {
     seconds: "{s} s",
     dismiss: "Dispensar",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "Bate-papo",
+    open: "Abrir bate-papo",
+    close: "Fechar bate-papo",
+    placeholder: "Digite uma mensagem",
+    send: "Enviar",
+    empty: "Ainda não há mensagens",
+    tooFast: "Mais devagar",
+  },
 };

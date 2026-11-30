@@ -487,4 +487,14 @@ export const id: Translations = {
     seconds: "{s} dtk",
     dismiss: "Tutup",
   },
+  // Chat labels: machine translated, not yet checked by a native speaker.
+  chat: {
+    title: "Obrolan",
+    open: "Buka obrolan",
+    close: "Tutup obrolan",
+    placeholder: "Ketik pesan",
+    send: "Kirim",
+    empty: "Belum ada pesan",
+    tooFast: "Pelan-pelan sedikit",
+  },
 };
