@@ -6,11 +6,9 @@ import { CARD_ASPECT } from "./design/constants";
 import { useHaptics } from "../../hooks/useHaptics";
 import { zoomScaleOf } from "../../utils/zoom-scale";
 import { useI18n } from "../../i18n";
-import {
-  findDropZoneAt,
-  setActiveDropZone,
-  type TouchDropSpec,
-} from "../../utils/drop-zone";
+import { PeekHandTouch } from "./peek-hand-touch";
+import { fanX, fanZ, peekFan } from "../../utils/peek-fan";
+import type { TouchDropSpec } from "../../utils/drop-zone";
 
 // ────────────────────────────────────────────────────────────────────
 // FannedCards — collapsed-by-default fan that expands on hover/tap.
@@ -389,11 +387,12 @@ export function HoverFanHand({
 
 // ────────────────────────────────────────────────────────────────────
 // DragPeekHand — mobile/touch hand display.
-// Horizontal rail. Touch a card → it peeks. Drag horizontally → peek
-// follows the finger across cards. Drag in any direction past the
-// "lift" threshold → the peeked card detaches and follows the finger
-// freely in 2D. Release over a [data-touch-drop] zone → the drop
-// dispatches via onTouchDrop. Release elsewhere → tap → onClick.
+// Horizontal rail. Touch a card → it peeks. Slide sideways → peek
+// follows the finger across cards. Pull up (straight or at a slant, or a
+// slide that has risen far enough) → the card detaches and follows the
+// finger freely in 2D. Release over a [data-touch-drop] zone → the drop
+// dispatches via onTouchDrop. Release elsewhere → the card goes home. A
+// plain tap → onClick. The gesture itself lives in peek-hand-touch.ts.
 // ────────────────────────────────────────────────────────────────────
 
 // TouchDropSpec and findDropZoneAt are now in ../../utils/drop-zone.ts
@@ -439,44 +438,35 @@ export function DragPeekHand({
   const [hovered, setHovered] = useState<number | null>(peekedIdx);
   const { haptic } = useHaptics();
 
+  // The peeked card, kept in a ref too: the touch gesture reads it between
+  // renders. A peek past the end (the hand shrank) is no peek.
+  const hoveredRef = useRef<number | null>(peekedIdx);
+  const peek = hovered != null && hovered >= 0 && hovered < n ? hovered : null;
+
   // Track the last index we fired a peek-tap haptic on so we only
   // pulse when the peek SLOT actually changes — not on every
   // touchmove that lands on the same card.
   const lastHapticIdx = useRef<number | null>(peekedIdx ?? null);
 
-  // setHovered wrapper that fires a light haptic tap when the index
-  // crosses to a different card. Used by all the peek-update paths
-  // (touchmove scrub, mouse hover, card-touchstart).
-  const setHoveredWithTap = (
-    next: number | null | ((cur: number | null) => number | null),
-  ) => {
-    setHovered((cur) => {
-      const resolved = typeof next === "function" ? next(cur) : next;
-      if (
-        resolved != null &&
-        resolved !== lastHapticIdx.current &&
-        // Don't pulse on the very first peek of the gesture — only
-        // when the user crosses from one card to another. Use the
-        // smallest tier ("micro") since these fire repeatedly across
-        // a scrub gesture and would otherwise feel noisy.
-        lastHapticIdx.current != null
-      ) {
-        haptic("micro");
-      }
-      lastHapticIdx.current = resolved;
-      return resolved;
-    });
+  const setPeek = (next: number | null, buzz = false) => {
+    // Don't pulse on the very first peek of the gesture — only when the
+    // user crosses from one card to another. Use the smallest tier
+    // ("micro") since these fire repeatedly across a scrub gesture and
+    // would otherwise feel noisy.
+    if (
+      buzz &&
+      next != null &&
+      next !== lastHapticIdx.current &&
+      lastHapticIdx.current != null
+    ) {
+      haptic("micro");
+    }
+    lastHapticIdx.current = next;
+    hoveredRef.current = next;
+    setHovered(next);
   };
 
-  // Clear peek state when resetSignal changes (parent triggers it on play /
-  // dialog open).
-  useEffect(() => {
-    setHovered(peekedIdx);
-    lastHapticIdx.current = peekedIdx ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate: only react to resetSignal
-  }, [resetSignal]);
   const [railW, setRailW] = useState(360);
-  const sideMargin = 8;
 
   useLayoutEffect(() => {
     const el = railRef.current;
@@ -492,236 +482,108 @@ export function DragPeekHand({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const effective = Math.max(220, railW - 2 * sideMargin);
-  const pushHeadroom = Math.min(cardWidth * 0.45, effective * 0.12);
-  const overlap =
-    n <= 1
-      ? 0
-      : Math.max(
-          20,
-          Math.min(56, (effective - cardWidth - pushHeadroom * 2) / (n - 1)),
-        );
-
+  // The fan always fits the rail, whatever the hand size and rail width, and
+  // every card keeps a strip on top to touch (see peek-fan.ts).
+  const fan = peekFan({ n, railW, cardWidth, cardHeight });
+  const { tiltStep, overlap } = fan;
   const railHeight = cardHeight + 24;
   const cardLift = (railHeight - cardHeight) / 2;
-  const tiltStep = 1.6;
-  const minPush = Math.max(0, cardWidth * 0.3 - overlap + 8);
-  const pushAmount = Math.max(minPush, Math.min(overlap * 0.9 + 12, pushHeadroom));
 
-  // ─── Touch gesture state machine ──────────────────────────────────
-  // HTML5 drag is disabled (kills the ghost during peek scrubs) and we
-  // run our own pointer logic:
-  //
-  //   touchstart on a card: lock the gesture to that card index, peek
-  //   it. State enters "pending".
-  //
-  //   touchmove: until the gesture exceeds AXIS_DECISION_PX, we wait.
-  //   At the threshold we commit immediately based on dominant axis:
-  //     • |dx| > |dy| → "horizontal" (peek-scrub)
-  //     • |dy| > |dx| AND dy < 0 → "lift" (card detaches and follows
-  //       the finger in any direction; we hit-test [data-touch-drop]
-  //       zones via elementsFromPoint for highlight + drop)
-  //     • |dy| > |dx| AND dy > 0 → "horizontal" (downward isn't
-  //       useful — drop zones are above the hand)
-  //
-  //   touchend:
-  //     • lift over a drop zone → onTouchDrop(item, spec)
-  //     • lift not over a zone → return card; treat as cancelled
-  //     • horizontal → no action; peek remains sticky
-  //     • pending → no movement; native onClick fires (= tap to play)
-  //
-  // Earlier versions had a separate LIFT_THRESHOLD that required
-  // dy < -26 to enter lift, but the axis decision triggered at
-  // |movement| > 8 so we always committed to horizontal before
-  // hitting -26 → drag was never reachable. Decide at the threshold
-  // based purely on dominant axis.
-  const AXIS_DECISION_PX = 10;
-  const swipeRef = useRef<{
-    idx: number;
-    startX: number;
-    startY: number;
-    dx: number;
-    dy: number;
-    kind: "pending" | "horizontal" | "lift";
-    /** Currently-active drop-zone element (for highlight management). */
-    activeZone: HTMLElement | null;
-  } | null>(null);
-
-  // Lift position tracked via ref + direct DOM mutation for 60fps
-  // drag without React re-renders. The `liftActive` state triggers
-  // a single re-render on lift start/end to apply z-index/filter.
-  const liftXYRef = useRef<{ x: number; y: number } | null>(null);
-  const [liftActive, setLiftActive] = useState(false);
+  // ─── Touch gesture ────────────────────────────────────────────────
+  // HTML5 drag is disabled (kills the ghost during peek scrubs) and the
+  // gesture is run by PeekHandTouch (peek-hand-touch.ts), which explains
+  // the rules: press peeks a card, a slide scrubs the peek, a pull lifts the
+  // card to a [data-touch-drop] zone, a plain tap falls through to the
+  // card's onClick (tap to play).
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [liftedId, setLiftedId] = useState<string | null>(null);
 
-  // Cards dropped on a zone, faded out where the finger let go, waiting for
-  // the state update that takes them out of the hand. If one is still here
-  // after DROP_RESTORE_MS (the play was refused) it comes back to its slot.
-  const DROP_RESTORE_MS = 2000;
-  const pendingDrops = useRef(
-    new Map<HTMLElement, { fade: Animation | null; timer: ReturnType<typeof setTimeout> }>(),
-  );
-  // The transform React rendered for a card. React writes a style value
-  // only when it changes, and the lifted card's slot transform is the same
-  // string before and after the lift, so anything that overwrites it inline
-  // must put this back itself.
-  const slotTransform = (el: HTMLElement) => el.dataset.slotTransform ?? "";
-  const restoreDropped = (el: HTMLElement) => {
-    const pending = pendingDrops.current.get(el);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    pending.fade?.cancel();
-    pendingDrops.current.delete(el);
-    el.style.opacity = "";
-    el.style.pointerEvents = "";
-    el.style.transition = "";
-    el.style.transform = slotTransform(el);
-  };
+  const itemsRef = useRef(items);
+  const nRef = useRef(n);
+  const cbRef = useRef({ onTouchDrop, onTouchDragStart, onTouchDragEnd });
+  const peekAtXRef = useRef<(x: number) => void>(() => {});
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+    nRef.current = n;
+    cbRef.current = { onTouchDrop, onTouchDragStart, onTouchDragEnd };
+    // Update peek index from a clientX coordinate (cross-card scrub).
+    peekAtXRef.current = (clientX: number) => {
+      const el = railRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      // Screen px to layout px (the rail may be scaled by ZoomToFit).
+      const x = (clientX - r.left) / zoomScaleOf(el);
+      const center = el.offsetWidth / 2;
+      const i = Math.round((x - center) / Math.max(1, overlap) + mid);
+      setPeek(Math.max(0, Math.min(nRef.current - 1, i)), true);
+    };
+  });
+
+  const touchRef = useRef<PeekHandTouch | null>(null);
+  if (!touchRef.current) {
+    touchRef.current = new PeekHandTouch(() => ({
+      cardCount: () => nRef.current,
+      cardEl: (i) => cardRefs.current[i] ?? null,
+      idAt: (i) => itemsRef.current[i]?.id,
+      hovered: () => hoveredRef.current,
+      peekIndex: (i) => setPeek(i),
+      peekAtX: (x) => peekAtXRef.current(x),
+      liftedChanged: setLiftedId,
+      onLiftStart: (id) => {
+        const item = itemsRef.current.find((it) => it.id === id);
+        if (item) cbRef.current.onTouchDragStart?.(item);
+      },
+      onDrop: (id, spec) => {
+        const item = itemsRef.current.find((it) => it.id === id);
+        if (item) cbRef.current.onTouchDrop?.(item, spec);
+      },
+      onLiftEnd: () => cbRef.current.onTouchDragEnd?.(),
+    }));
+  }
+  const touch = touchRef.current;
+
+  // Clear peek state when resetSignal changes (parent triggers it on play /
+  // dialog open), and let go of any gesture.
   useEffect(() => {
-    const pending = pendingDrops.current;
+    touch.cancel();
+    setPeek(peekedIdx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate: only react to resetSignal
+  }, [resetSignal]);
+
+  // Whatever a render leaves: a gesture on a card that is gone ends, and no
+  // card is left off its slot.
+  useLayoutEffect(() => {
+    touch.syncCards();
+    touch.settle();
+  });
+
+  // Not a touch event, but the end of the gesture all the same: the page is
+  // hidden, the phone turned, the app switched.
+  useEffect(() => {
+    const stop = () => touch.cancel();
+    const settle = () => touch.settle();
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") stop();
+    };
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("orientationchange", stop);
+    window.addEventListener("resize", settle);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      pending.forEach(({ timer }) => clearTimeout(timer));
-      pending.clear();
+      window.removeEventListener("pagehide", stop);
+      window.removeEventListener("orientationchange", stop);
+      window.removeEventListener("resize", settle);
+      document.removeEventListener("visibilitychange", onVisibility);
+      touch.dispose();
     };
-  }, []);
+  }, [touch]);
 
-  const setActiveZone = (next: HTMLElement | null) => {
-    const cur = swipeRef.current?.activeZone ?? null;
-    setActiveDropZone(cur, next);
-    if (swipeRef.current) swipeRef.current.activeZone = next;
-  };
-
-  // Update peek index from a clientX coordinate (cross-card scrub).
-  const peekFromClientX = (clientX: number) => {
-    const el = railRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    // Screen px to layout px (the rail may be scaled by ZoomToFit).
-    const x = (clientX - r.left) / zoomScaleOf(el);
-    const center = el.offsetWidth / 2;
-    const offsetFromCenter = x - center;
-    const i = Math.round(offsetFromCenter / Math.max(1, overlap) + mid);
-    setHoveredWithTap(Math.max(0, Math.min(n - 1, i)));
-  };
-
-  const onMouseMove = (e: React.MouseEvent) => peekFromClientX(e.clientX);
-
-  const onCardTouchStart = (e: React.TouchEvent, i: number) => {
-    const t = e.touches[0];
-    if (!t) return;
-    const touched = cardRefs.current[i];
-    if (touched) restoreDropped(touched);
-    swipeRef.current = {
-      idx: i,
-      startX: t.clientX,
-      startY: t.clientY,
-      dx: 0,
-      dy: 0,
-      kind: "pending",
-      activeZone: null,
-    };
-    // First touch starts the gesture — peek the card under the finger
-    // but DON'T pulse. The tap haptic only fires when the user CROSSES
-    // to a different card later.
-    setHovered(i);
-    lastHapticIdx.current = i;
-    liftXYRef.current = null;
-  };
-
-  const onCardTouchMove = (e: React.TouchEvent) => {
-    const s = swipeRef.current;
-    const t = e.touches[0];
-    if (!s || !t) return;
-    s.dx = t.clientX - s.startX;
-    s.dy = t.clientY - s.startY;
-
-    if (s.kind === "pending") {
-      const adx = Math.abs(s.dx);
-      const ady = Math.abs(s.dy);
-      if (adx > AXIS_DECISION_PX || ady > AXIS_DECISION_PX) {
-        if (ady > adx && s.dy < 0) {
-          s.kind = "lift";
-          setLiftActive(true);
-          const item = items[s.idx];
-          if (item) onTouchDragStart?.(item);
-        } else {
-          s.kind = "horizontal";
-        }
-      }
-    }
-
-    if (s.kind === "lift") {
-      // Direct DOM mutation for smooth 60fps drag
-      liftXYRef.current = { x: s.dx, y: s.dy };
-      const el = cardRefs.current[s.idx];
-      if (el) {
-        const off = s.idx - mid;
-        const x = off * overlap;
-        const y = -(cardLift) + Math.abs(off) * 1.5;
-        // The finger moves in screen px; the card moves in layout px.
-        const k = zoomScaleOf(el);
-        el.style.transform = `translateX(calc(-50% + ${x + s.dx / k}px)) translateY(${y + s.dy / k}px) rotate(0deg)`;
-        el.style.transition = "none";
-      }
-      const zone = findDropZoneAt(t.clientX, t.clientY);
-      setActiveZone(zone?.el ?? null);
-      if (e.cancelable) e.preventDefault();
-    } else if (s.kind === "horizontal") {
-      peekFromClientX(t.clientX);
-      liftXYRef.current = null;
-    }
-  };
-
-  const onCardTouchEnd = (e?: React.TouchEvent) => {
-    const s = swipeRef.current;
-    if (!s) return;
-    if (s.kind === "lift") {
-      const t = e?.changedTouches?.[0];
-      const px = t?.clientX ?? s.startX + s.dx;
-      const py = t?.clientY ?? s.startY + s.dy;
-      const zone = findDropZoneAt(px, py);
-      setActiveZone(null);
-      const el = cardRefs.current[s.idx];
-      if (el) {
-        if (zone) {
-          // Dropped: fade out where it was let go instead of flying back
-          // into the hand while the play is on its way to the server. It
-          // must not catch taps meant for the table while it is invisible.
-          el.style.opacity = "0";
-          el.style.pointerEvents = "none";
-          const fade =
-            typeof el.animate === "function"
-              ? el.animate([{ opacity: 1 }, { opacity: 0 }], {
-                  duration: 120,
-                  easing: "ease-out",
-                })
-              : null;
-          const timer = setTimeout(() => restoreDropped(el), DROP_RESTORE_MS);
-          pendingDrops.current.set(el, { fade, timer });
-        } else {
-          // Not dropped: back to its slot (the CSS transition animates it).
-          el.style.transition = "";
-          el.style.transform = slotTransform(el);
-        }
-      }
-      if (zone) {
-        const item = items[s.idx];
-        if (item) {
-          const itemRef = item;
-          const specRef = zone.spec;
-          Promise.resolve().then(() => onTouchDrop?.(itemRef, specRef));
-        }
-      }
-      onTouchDragEnd?.();
-    }
-    swipeRef.current = null;
-    liftXYRef.current = null;
-    setLiftActive(false);
-  };
+  const onMouseMove = (e: React.MouseEvent) => peekAtXRef.current(e.clientX);
 
   return (
     <div
       ref={railRef}
+      data-peek-hand
       style={{
         position: "relative",
         width: "100%",
@@ -736,63 +598,55 @@ export function DragPeekHand({
         overflow: "visible",
       }}
       onMouseMove={onMouseMove}
-      onMouseLeave={() => setHovered(peekedIdx)}
+      onMouseLeave={() => setPeek(peekedIdx)}
     >
       <div style={{ position: "relative", height: railHeight, width: "100%" }}>
         {items.map((item, i) => {
           const off = i - mid;
           const tilt = off * tiltStep;
-          let x = off * overlap;
+          const x = fanX(fan, i, peek);
+          const z = fanZ(fan, i, peek);
           let y = Math.abs(off) * 1.5;
           let extraTilt = 0;
-          let z = i;
 
-          const isPeeked = hovered === i;
-          if (hovered != null) {
-            if (isPeeked) {
-              y -= cardLift;
-              extraTilt = -tilt;
-              z = 100;
-            } else {
-              const dist = i - hovered;
-              const sign = dist > 0 ? 1 : -1;
-              const falloff = 1 / Math.max(1, Math.abs(dist) * 0.6);
-              x += sign * pushAmount * falloff;
-            }
-          } else if (selectedId === item.id) {
+          const isPeeked = peek === i;
+          if (isPeeked) {
+            y -= cardLift;
+            extraTilt = -tilt;
+          } else if (peek == null && selectedId === item.id) {
             y -= cardLift * 0.6;
           }
 
-          // Lift mode: the actively-lifted card gets boosted z-index +
-          // heavy shadow. Position is handled by direct DOM mutation in
-          // touchmove for performance — no React re-render per frame.
-          const isLifted = liftActive && swipeRef.current?.idx === i;
-          const transform = `translateX(calc(-50% + ${x}px)) translateY(${y}px) rotate(${isLifted ? 0 : tilt + extraTilt}deg)`;
+          // Lift mode: the lifted card gets a boosted z-index + heavy
+          // shadow. Where it is held is --lift-x / --lift-y, set straight on
+          // the element by the gesture (no React render per frame) and added
+          // to the slot transform here, so React's transform is always the
+          // slot and removing the variables is all it takes to come home.
+          const isLifted = liftedId === item.id;
 
           return (
             <div
               key={item.id}
-              ref={(el) => { cardRefs.current[i] = el; }}
-              onMouseEnter={() => setHovered(i)}
-              onTouchStart={(e) => onCardTouchStart(e, i)}
-              onTouchMove={onCardTouchMove}
-              onTouchEnd={(e) => onCardTouchEnd(e)}
-              onTouchCancel={(e) => onCardTouchEnd(e)}
+              ref={(el) => {
+                cardRefs.current[i] = el;
+              }}
+              data-hand-card
+              onMouseEnter={() => setPeek(i)}
+              onTouchStart={(e) => touch.touchStart(e, i)}
               onPointerDown={item.draggable ? (e: React.PointerEvent) => {
                 // Only use the pointer drag hook for mouse — touch has
-                // its own DragPeekHand lift gesture via onTouchStart.
+                // its own lift gesture (PeekHandTouch) from onTouchStart.
                 if (e.pointerType === "mouse" && item.onPointerDown) {
                   item.onPointerDown(e);
                 }
               } : undefined}
               draggable={false}
-              data-slot-transform={transform}
               onClick={item.onClick}
               style={{
                 position: "absolute",
                 bottom: 0,
                 left: "50%",
-                transform,
+                transform: `translateX(calc(-50% + ${x}px + var(--lift-x, 0px))) translateY(calc(${y}px + var(--lift-y, 0px))) rotate(${isLifted ? 0 : tilt + extraTilt}deg)`,
                 transformOrigin: "bottom center",
                 zIndex: isLifted ? 200 : z,
                 transition: isLifted
@@ -803,7 +657,7 @@ export function DragPeekHand({
                   ? "drop-shadow(0 18px 28px rgba(0,0,0,0.7))"
                   : isPeeked
                     ? "drop-shadow(0 8px 16px rgba(0,0,0,0.6))"
-                    : hovered != null
+                    : peek != null
                       ? "brightness(0.92)"
                       : "none",
                 WebkitTouchCallout: "none",
