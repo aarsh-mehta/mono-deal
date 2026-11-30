@@ -22,6 +22,7 @@ import { WaitingRoom } from "./components/lobby/WaitingRoom";
 import { GameTable } from "./components/game/GameTable";
 import { CardTestScreen } from "./components/dev/CardTestScreen";
 import { MaintenanceBanner } from "./components/common/MaintenanceBanner";
+import { ChatDock } from "./components/chat/ChatDock";
 import {
   GamePhase,
   type PublicRoomSummary,
@@ -626,6 +627,15 @@ function AppMain() {
     [],
   );
 
+  const handleSendChat = useCallback(
+    (text: string) => {
+      if (!send({ type: "CHAT_SEND", payload: { text } })) {
+        setToast("Reconnecting… try again in a moment");
+      }
+    },
+    [send, setToast],
+  );
+
   const handleResign = useCallback(() => {
     send({ type: "RESIGN" });
   }, [send]);
@@ -674,6 +684,15 @@ function AppMain() {
           <MaintenanceBanner notice={notice} clockOffset={clockOffset} />
         )}
       </AnimatePresence>
+
+      {/* Players only, in a room's lobby or table; spectators get no chat. */}
+      {gameState &&
+        playerId &&
+        !isSpectating &&
+        (location.pathname.startsWith("/room/") ||
+          location.pathname.startsWith("/game/")) && (
+          <ChatDock onSend={handleSendChat} />
+        )}
 
       <AnimatePresence>
         {toast && (
