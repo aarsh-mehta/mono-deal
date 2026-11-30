@@ -11,11 +11,14 @@
 // Backdrop is clickable (close on outside-tap), and ESC closes too.
 
 import { motion, AnimatePresence } from "framer-motion";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useSoundManager } from "../../hooks/useSoundManager";
 import { useLayout } from "../../hooks/useLayout";
 import { ModalCloseButton } from "./ModalCloseButton";
+
+/** How long after opening a tap on the backdrop is taken for the tap that opened it. */
+const BACKDROP_GRACE_MS = 350;
 
 interface BottomSheetProps {
   isOpen: boolean;
@@ -50,6 +53,18 @@ export function BottomSheet({
   useEffect(() => {
     if (isOpen && playSound) play("buttonClick");
   }, [isOpen, playSound, play]);
+
+  // A sheet opened by a touch can receive that same touch's click (it follows
+  // the lift of the finger, onto whatever is under it by then, which is now
+  // this backdrop) and would shut the moment it appeared.
+  const wasOpen = useRef(false);
+  const openedAt = useRef(0);
+  if (isOpen && !wasOpen.current) openedAt.current = performance.now();
+  wasOpen.current = isOpen;
+  const closeFromBackdrop = () => {
+    if (performance.now() - openedAt.current < BACKDROP_GRACE_MS) return;
+    onClose();
+  };
 
   // ESC closes (only when closable)
   useEffect(() => {
@@ -135,7 +150,7 @@ export function BottomSheet({
               backdropFilter: isModal ? "blur(2px)" : "none",
               cursor: closable ? "pointer" : "default",
             }}
-            onClick={closable ? onClose : undefined}
+            onClick={closable ? closeFromBackdrop : undefined}
           />
 
           {isModal ? (

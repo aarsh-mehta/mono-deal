@@ -443,6 +443,16 @@ export const PropertySetDisplay = memo(function PropertySetDisplay({
                     : undefined
                 }
                 onPointerCancel={isDraggable ? handlePointerCancel : undefined}
+                // A finger lifting would go on to send a click to whatever is
+                // under it by then, and a tap opens the flip dialog on release:
+                // its backdrop took that click and closed the dialog again.
+                onTouchEnd={
+                  isDraggable
+                    ? (e) => {
+                        if (e.cancelable) e.preventDefault();
+                      }
+                    : undefined
+                }
               >
                 <GameCard
                   card={card}
