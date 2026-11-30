@@ -128,13 +128,13 @@ describe("chat over the websocket", () => {
     game.phase = GamePhase.Finished;
     game.winner = ann.id;
     ann.send("REMATCH");
-    expect(game.phase).toBe(GamePhase.Playing);
+    expect(game.phase as GamePhase).toBe(GamePhase.Playing);
     expect(game.chat!.map((m) => m.text)).toEqual(["gg"]);
 
     game.phase = GamePhase.Finished;
     game.winner = ann.id;
     ann.send("RETURN_TO_LOBBY");
-    expect(game.phase).toBe(GamePhase.Waiting);
+    expect(game.phase as GamePhase).toBe(GamePhase.Waiting);
     expect(game.chat!.map((m) => m.text)).toEqual(["gg"]);
   });
 });
