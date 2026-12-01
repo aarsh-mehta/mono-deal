@@ -51,7 +51,11 @@ setup script carries it.
 
 ## 4. Open the web ports
 
-Oracle blocks everything except SSH until you allow it.
+Oracle blocks everything except SSH until you allow it. Do this **right away**,
+while the game is still building (about 15 minutes): the server asks for its HTTPS
+certificates when the build ends, and they only work once these ports are open. If
+you are slow, the server tries again 20 and 60 minutes after setup; after that the
+certificates can take longer to appear.
 
 1. On the instance page, under **Primary VNIC**, press the **Subnet** link.
 2. Open the **Default Security List** > **Security rules** > **Add Ingress Rules**.
@@ -80,7 +84,8 @@ Send the public IP address and the name. It checks
 `https://<ip-with-dashes>.sslip.io` (it works at once, for example
 `https://203-0-113-7.sslip.io`) and `https://coopoly.duckdns.org`, plays a game
 against a bot on it, and updates the notes. If the DuckDNS address shows a
-certificate warning for a few minutes, step 5 has not propagated yet.
+certificate warning, step 5 has not reached the server yet; it can take up to an
+hour to clear by itself.
 
 ## Updating the game later
 

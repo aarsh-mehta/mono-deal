@@ -9,9 +9,11 @@ DOMAIN="${DOMAIN:-coopoly.duckdns.org}"            # the DuckDNS name the owner 
 REPO="${REPO:-aarsh-mehta/mono-deal}"              # public GitHub repository
 SOURCE_REF="${SOURCE_REF:-claude/ecstatic-bell-swhzba}" # branch, tag or commit to run
 
-# Where the VM's public address is looked up (overridden by the tests).
+# Where the VM's public address is looked up (overridden by the tests). Oracle's
+# instance metadata rarely carries the public address, so the public lookups,
+# tried in turn, are what normally answer.
 METADATA_URL="${METADATA_URL:-http://169.254.169.254/opc/v2/vnics/}"
-FALLBACK_IP_URL="${FALLBACK_IP_URL:-https://api.ipify.org}"
+FALLBACK_IP_URLS="${FALLBACK_IP_URLS:-https://api.ipify.org https://checkip.amazonaws.com https://icanhazip.com}"
 
 # --- helpers (pure, tested by test-setup.sh) ---------------------------------
 
@@ -36,22 +38,27 @@ metadata_public_ip() {
     | sed 's/.*"\([^"]*\)"$/\1/'
 }
 
-fallback_public_ip() {
-  curl -fsS --max-time 5 "$FALLBACK_IP_URL" 2>/dev/null | tr -d '[:space:]'
+lookup_public_ip() {
+  curl -fsS --max-time 5 "$1" 2>/dev/null | tr -d '[:space:]'
 }
 
-# The VM's public IPv4: the metadata first, then a public lookup, three tries each.
+# The VM's public IPv4: the metadata once, then each public lookup in turn, three rounds.
 public_ip() {
-  local source attempt ip
-  for source in metadata_public_ip fallback_public_ip; do
-    for attempt in 1 2 3; do
-      ip="$($source)"
+  local ip url attempt
+  ip="$(metadata_public_ip)"
+  if valid_ipv4 "$ip"; then
+    echo "$ip"
+    return 0
+  fi
+  for attempt in 1 2 3; do
+    for url in $FALLBACK_IP_URLS; do
+      ip="$(lookup_public_ip "$url")"
       if valid_ipv4 "$ip"; then
         echo "$ip"
         return 0
       fi
-      sleep "${IP_RETRY_SLEEP:-5}"
     done
+    sleep "${IP_RETRY_SLEEP:-5}"
   done
   return 1
 }
@@ -95,6 +102,10 @@ put_file() {
 
 step() { echo "== $*"; }
 
+# apt-get that waits (up to 10 minutes) for the lock the image's own first-boot
+# updates hold, instead of failing at once.
+apt() { run apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+
 add_swap() {
   step "swap file (the website build needs more memory than a 1 GB machine has)"
   if [[ -n "${DRY_RUN:-}" ]]; then
@@ -117,7 +128,7 @@ add_swap() {
 # cloud firewall, so ports 80 and 443 are opened here and the rules are kept.
 open_firewall() {
   step "firewall: ports 80 and 443"
-  DEBIAN_FRONTEND=noninteractive run apt-get install -y iptables-persistent
+  DEBIAN_FRONTEND=noninteractive apt install -y iptables-persistent
   local port
   for port in 80 443; do
     if [[ -n "${DRY_RUN:-}" ]] || ! iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null; then
@@ -129,8 +140,7 @@ open_firewall() {
 
 install_docker() {
   step "docker"
-  run apt-get update
-  run apt-get install -y docker.io git curl
+  apt install -y docker.io git curl
   run systemctl enable --now docker
 }
 
@@ -156,12 +166,12 @@ build_and_run() {
 install_caddy() {
   step "caddy (free HTTPS certificates)"
   if [[ -n "${DRY_RUN:-}" || ! -f /etc/apt/sources.list.d/caddy-stable.list ]]; then
-    run apt-get install -y debian-keyring debian-archive-keyring apt-transport-https gpg curl
+    apt install -y debian-keyring debian-archive-keyring apt-transport-https gpg curl
     run bash -c "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg"
     run bash -c "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list"
-    run apt-get update
+    apt update
   fi
-  run apt-get install -y caddy
+  apt install -y caddy
 }
 
 # The updater: `sudo monodeal-update [branch-or-commit]` rebuilds and restarts the game.
@@ -179,6 +189,7 @@ UPDATER
 }
 
 first_boot() {
+  apt update
   add_swap
   open_firewall
   install_docker
@@ -196,6 +207,10 @@ first_boot() {
   caddyfile "$DOMAIN" "$ip" | put_file /etc/caddy/Caddyfile
   run systemctl enable --now caddy
   run systemctl reload caddy
+  # Caddy backs off after a failed certificate request. If the cloud firewall or
+  # the DuckDNS name was not ready yet, a restart later starts it fresh.
+  run systemd-run --on-active=20min systemctl restart caddy
+  run systemd-run --on-active=60min systemctl restart caddy
   step "done"
 }
 

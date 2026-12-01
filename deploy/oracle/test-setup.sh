@@ -39,13 +39,15 @@ export IP_RETRY_SLEEP=0
 echo '[{"publicIp":"203.0.113.7","privateIp":"10.0.0.4"}]' >"$TMP/vnics.json"
 echo '198.51.100.9' >"$TMP/fallback.txt"
 
-expect_eq "public_ip reads publicIp from the metadata" "$(METADATA_URL="file://$TMP/vnics.json" FALLBACK_IP_URL="file://$TMP/none" public_ip)" "203.0.113.7"
-expect_eq "public_ip falls back when metadata is missing" "$(METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/fallback.txt" public_ip)" "198.51.100.9"
+expect_eq "public_ip reads publicIp from the metadata" "$(METADATA_URL="file://$TMP/vnics.json" FALLBACK_IP_URLS="file://$TMP/none" public_ip)" "203.0.113.7"
+expect_eq "public_ip falls back when metadata is missing" "$(METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/fallback.txt" public_ip)" "198.51.100.9"
 echo '[{"privateIp":"10.0.0.4"}]' >"$TMP/no-public.json"
-expect_eq "public_ip falls back when metadata has no publicIp" "$(METADATA_URL="file://$TMP/no-public.json" FALLBACK_IP_URL="file://$TMP/fallback.txt" public_ip)" "198.51.100.9"
+expect_eq "public_ip falls back when metadata has no publicIp" "$(METADATA_URL="file://$TMP/no-public.json" FALLBACK_IP_URLS="file://$TMP/fallback.txt" public_ip)" "198.51.100.9"
 echo 'not an address' >"$TMP/junk.txt"
-expect_fail "public_ip refuses a fallback that is not an address" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/junk.txt" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
-expect_fail "public_ip fails when nothing answers" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
+expect_fail "public_ip refuses a fallback that is not an address" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/junk.txt" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
+echo '192.0.2.44' >"$TMP/second.txt"
+expect_eq "public_ip tries the next lookup when the first is down" "$(METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/none file://$TMP/second.txt" public_ip)" "192.0.2.44"
+expect_fail "public_ip fails when nothing answers" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
 
 # --- main (dry run: commands are printed, not run) ---------------------------
 export DRY_RUN=1
@@ -65,7 +67,7 @@ has "main keeps the swap file across reboots"    'append /etc/fstab'
 has "main opens port 80"                         'iptables -I INPUT 1 -p tcp --dport 80 -j ACCEPT'
 has "main opens port 443"                        'iptables -I INPUT 1 -p tcp --dport 443 -j ACCEPT'
 has "main saves the firewall rules"              'netfilter-persistent save'
-has "main installs Docker"                       'apt-get install -y docker.io'
+has "main installs Docker"                       'install -y docker.io'
 has "main builds the pinned source"              'docker build -t monodeal https://github.com/aarsh-mehta/mono-deal.git#claude/ecstatic-bell-swhzba'
 has "main restarts the game by itself"           '--restart unless-stopped'
 has "main gives the game its port"               '-e PORT=3000'
@@ -83,8 +85,14 @@ before "the build comes before the container"    'docker build'                '
 before "the container is up before Caddy"        'docker run'                  'systemctl enable --now caddy'
 before "the old container is removed first"      'docker rm -f monodeal'       'docker run'
 
+# Fix pass (review): apt must wait for the first-boot apt lock, and refresh its lists first.
+NOLOCK="$(grep -E '^\+ .*apt-get' <<<"$OUT" | grep -vc 'DPkg::Lock::Timeout=600')"
+expect_eq "every apt-get waits for the apt lock" "$NOLOCK" "0"
+before "apt lists are refreshed before the first install" 'apt-get.*update' 'apt-get.*install'
+has "Caddy is restarted later in case the ports or the name were not ready" 'systemd-run --on-active=20min systemctl restart caddy'
+
 # No public IP: the game still comes up, Caddy is not touched, the exit is non-zero.
-NOIP="$(DRY_RUN=1 METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; main' "$HERE/setup.sh" 2>&1)"; NOIP_CODE=$?
+NOIP="$(DRY_RUN=1 METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; main' "$HERE/setup.sh" 2>&1)"; NOIP_CODE=$?
 [[ $NOIP_CODE -ne 0 ]] && pass "main exits non-zero without a public IP" || fail "main exits non-zero without a public IP"
 grep -q 'no public IP found' <<<"$NOIP" && pass "main says why it stopped" || fail "main says why it stopped"
 grep -q 'systemctl enable --now caddy' <<<"$NOIP" && fail "main leaves Caddy alone without an IP" || pass "main leaves Caddy alone without an IP"
