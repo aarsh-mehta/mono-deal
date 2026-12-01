@@ -47,6 +47,54 @@ echo 'not an address' >"$TMP/junk.txt"
 expect_fail "public_ip refuses a fallback that is not an address" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/junk.txt" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
 expect_fail "public_ip fails when nothing answers" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
 
+# --- main (dry run: commands are printed, not run) ---------------------------
+export DRY_RUN=1
+export METADATA_URL="file://$TMP/vnics.json"
+OUT="$(main 2>&1)"
+
+line_of() { grep -n -m1 -- "$1" <<<"$OUT" | cut -d: -f1; }
+has() { [[ -n "$(line_of "$2")" ]] && pass "$1" || fail "$1" "no line matching '$2'"; }
+before() { # name, first pattern, second pattern
+  local a b
+  a="$(line_of "$2")"; b="$(line_of "$3")"
+  if [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]]; then pass "$1"; else fail "$1" "'$2' at ${a:-none}, '$3' at ${b:-none}"; fi
+}
+
+has "main creates the swap file"                 'fallocate -l 2G /swapfile'
+has "main keeps the swap file across reboots"    'append /etc/fstab'
+has "main opens port 80"                         'iptables -I INPUT 1 -p tcp --dport 80 -j ACCEPT'
+has "main opens port 443"                        'iptables -I INPUT 1 -p tcp --dport 443 -j ACCEPT'
+has "main saves the firewall rules"              'netfilter-persistent save'
+has "main installs Docker"                       'apt-get install -y docker.io'
+has "main builds the pinned source"              'docker build -t monodeal https://github.com/aarsh-mehta/mono-deal.git#claude/ecstatic-bell-swhzba'
+has "main restarts the game by itself"           '--restart unless-stopped'
+has "main gives the game its port"               '-e PORT=3000'
+has "main keeps rooms in a volume"               '-e ROOM_SNAPSHOT_PATH=/data/rooms.json'
+has "main mounts the volume"                     '-v monodeal-data:/data'
+has "main exposes the game only to Caddy"        '-p 127.0.0.1:3000:3000'
+has "main writes the Caddyfile"                  'write /etc/caddy/Caddyfile'
+has "main starts Caddy at boot"                  'systemctl enable --now caddy'
+has "main reloads Caddy"                         'systemctl reload caddy'
+has "main installs the updater"                  'write /usr/local/bin/monodeal-update'
+before "swap exists before the build"            'mkswap /swapfile'            'docker build'
+before "swap is on before the build"             'swapon /swapfile'            'docker build'
+before "firewall rules are saved after they are added" 'dport 443'             'netfilter-persistent save'
+before "the build comes before the container"    'docker build'                'docker run'
+before "the container is up before Caddy"        'docker run'                  'systemctl enable --now caddy'
+before "the old container is removed first"      'docker rm -f monodeal'       'docker run'
+
+# No public IP: the game still comes up, Caddy is not touched, the exit is non-zero.
+NOIP="$(DRY_RUN=1 METADATA_URL="file://$TMP/none" FALLBACK_IP_URL="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; main' "$HERE/setup.sh" 2>&1)"; NOIP_CODE=$?
+[[ $NOIP_CODE -ne 0 ]] && pass "main exits non-zero without a public IP" || fail "main exits non-zero without a public IP"
+grep -q 'no public IP found' <<<"$NOIP" && pass "main says why it stopped" || fail "main says why it stopped"
+grep -q 'systemctl enable --now caddy' <<<"$NOIP" && fail "main leaves Caddy alone without an IP" || pass "main leaves Caddy alone without an IP"
+
+# Updating rebuilds and replaces the container and touches nothing else.
+UP="$(main update claude/other 2>&1)"
+grep -q 'docker build -t monodeal https://github.com/aarsh-mehta/mono-deal.git#claude/other' <<<"$UP" && pass "update builds the given ref" || fail "update builds the given ref"
+grep -q 'docker rm -f monodeal' <<<"$UP" && pass "update replaces the container" || fail "update replaces the container"
+grep -qE 'swapon|iptables|caddy' <<<"$UP" && fail "update leaves swap, firewall and Caddy alone" || pass "update leaves swap, firewall and Caddy alone"
+
 if [[ $FAILS -gt 0 ]]; then
   echo "test-setup: $FAILS check(s) failed"
   exit 1

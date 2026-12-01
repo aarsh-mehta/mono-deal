@@ -72,6 +72,144 @@ ${sslip} {
 EOF
 }
 
+# --- the sequence ------------------------------------------------------------
+
+# Runs a command, or only prints it when DRY_RUN is set (how the tests see the order).
+run() {
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    echo "+ $*"
+  else
+    "$@"
+  fi
+}
+
+# put_file <path>: writes stdin to the file (printed, not written, in a dry run).
+put_file() {
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    echo "+ write $1"
+    cat >/dev/null
+  else
+    cat >"$1"
+  fi
+}
+
+step() { echo "== $*"; }
+
+add_swap() {
+  step "swap file (the website build needs more memory than a 1 GB machine has)"
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    echo "+ fallocate -l 2G /swapfile"
+    echo "+ chmod 600 /swapfile"
+    echo "+ mkswap /swapfile"
+    echo "+ swapon /swapfile"
+    echo "+ append /etc/fstab: /swapfile none swap sw 0 0"
+    return 0
+  fi
+  [[ -e /swapfile ]] && return 0
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+}
+
+# Oracle's Ubuntu image rejects everything but ssh in iptables, on top of the
+# cloud firewall, so ports 80 and 443 are opened here and the rules are kept.
+open_firewall() {
+  step "firewall: ports 80 and 443"
+  DEBIAN_FRONTEND=noninteractive run apt-get install -y iptables-persistent
+  local port
+  for port in 80 443; do
+    if [[ -n "${DRY_RUN:-}" ]] || ! iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null; then
+      run iptables -I INPUT 1 -p tcp --dport "$port" -j ACCEPT
+    fi
+  done
+  run netfilter-persistent save
+}
+
+install_docker() {
+  step "docker"
+  run apt-get update
+  run apt-get install -y docker.io git curl
+  run systemctl enable --now docker
+}
+
+# build_and_run <ref>: the repository's Dockerfile at <ref>, started as `monodeal`.
+build_and_run() {
+  local ref="$1"
+  step "build ${REPO}@${ref} and start it"
+  run docker build -t monodeal "https://github.com/${REPO}.git#${ref}"
+  if [[ -n "${DRY_RUN:-}" ]] || docker inspect monodeal >/dev/null 2>&1; then
+    run docker rm -f monodeal
+  fi
+  run docker run -d --name monodeal --restart unless-stopped \
+    -e PORT=3000 \
+    -e ROOM_SNAPSHOT_PATH=/data/rooms.json \
+    -e NOTICE_PATH=/data/notice.json \
+    -e BOT_STRATEGY=planner \
+    -e ANALYTICS_ENABLED=false \
+    -v monodeal-data:/data \
+    -p 127.0.0.1:3000:3000 \
+    monodeal
+}
+
+install_caddy() {
+  step "caddy (free HTTPS certificates)"
+  if [[ -n "${DRY_RUN:-}" || ! -f /etc/apt/sources.list.d/caddy-stable.list ]]; then
+    run apt-get install -y debian-keyring debian-archive-keyring apt-transport-https gpg curl
+    run bash -c "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg"
+    run bash -c "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list"
+    run apt-get update
+  fi
+  run apt-get install -y caddy
+}
+
+# The updater: `sudo monodeal-update [branch-or-commit]` rebuilds and restarts the game.
+install_updater() {
+  run mkdir -p /opt/monodeal
+  if [[ -z "${DRY_RUN:-}" && -r "$0" && "$0" != "/opt/monodeal/setup.sh" ]]; then
+    cp "$0" /opt/monodeal/setup.sh
+  fi
+  put_file /usr/local/bin/monodeal-update <<'UPDATER'
+#!/bin/sh
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+exec bash /opt/monodeal/setup.sh update "$@"
+UPDATER
+  run chmod +x /usr/local/bin/monodeal-update
+}
+
+first_boot() {
+  add_swap
+  open_firewall
+  install_docker
+  build_and_run "$SOURCE_REF"
+  install_updater
+  step "public address"
+  local ip
+  if ! ip="$(public_ip)"; then
+    echo "no public IP found; the game is running but has no HTTPS yet." >&2
+    echo "Give the instance a public IP, then rerun: sudo bash /opt/monodeal/setup.sh" >&2
+    exit 1
+  fi
+  echo "public IP: $ip  ->  https://$(sslip_host "$ip") and https://${DOMAIN}"
+  install_caddy
+  caddyfile "$DOMAIN" "$ip" | put_file /etc/caddy/Caddyfile
+  run systemctl enable --now caddy
+  run systemctl reload caddy
+  step "done"
+}
+
+main() {
+  if [[ -z "${DRY_RUN:-}" ]]; then
+    exec > >(tee -a /var/log/monodeal-setup.log) 2>&1
+    set -e # a failed build must not go on to start an old image
+  fi
+  case "${1:-}" in
+    update) build_and_run "${2:-$SOURCE_REF}" ;;
+    *) first_boot ;;
+  esac
+}
+
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   main "$@"
 fi
