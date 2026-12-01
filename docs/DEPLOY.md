@@ -82,6 +82,10 @@ site, `/api`, `/ws`, `/health`) and Vercel is not needed.
   visit (about a minute). Players connected keep it awake, and the table
   reconnects by itself. Open rooms do not survive a sleep, and the free disk is
   not kept, so there is no snapshot between runs.
+- To keep it awake around the clock (one always-on free service fits Render's
+  750 free hours a month), a free job on cron-job.org requests `/health` every
+  5 minutes. Create it with the cron-job.org API (`PUT /jobs`, url
+  `https://monodeal-game.onrender.com/health`, minutes 0,5,...,55).
 - It has a small share of a CPU, so bots think a little slower; their time limit
   is fixed, so they play a little less deeply rather than stalling.
 
