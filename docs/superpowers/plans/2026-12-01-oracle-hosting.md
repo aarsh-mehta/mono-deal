@@ -15,6 +15,7 @@
 - No paid service; nothing in the script may require a billed resource.
 - The container listens on `PORT=3000`; the room snapshot goes to a docker volume through `ROOM_SNAPSHOT_PATH=/data/rooms.json`.
 - Container runs with `--restart unless-stopped`; Caddy is a systemd service, enabled.
+- Amended 2026-12-01: the account is never upgraded, so the script also installs a systemd timer (`monodeal-keepalive`) that runs the CPU at the lowest priority for 10 minutes of every hour, to stop Oracle reclaiming an idle free server.
 - One address serves site, `/api`, `/ws`, `/health` over HTTPS.
 - The script is one file, under 32 KB (cloud-init's limit), starting `#!/bin/bash`.
 - Defaults at the top of the file: `DOMAIN=coopoly.duckdns.org`, `REPO=aarsh-mehta/mono-deal`, `SOURCE_REF=claude/ecstatic-bell-swhzba`.
@@ -81,7 +82,7 @@
 - Create: `docs/ORACLE_SETUP.md`
 - Modify: `docs/DEPLOY.md` (an "Oracle" section that links to the guide and says the script is `deploy/oracle/setup.sh`)
 
-- [ ] **Step 1: Write `docs/ORACLE_SETUP.md`**: numbered clicks for the owner, in this order: sign up (international credit card, Mumbai or Hyderabad home region); create the instance (Ubuntu, shape VM.Standard.A1.Flex 2 OCPU 12 GB, or if "out of capacity" VM.Standard.E2.1.Micro; assign a public IPv4; paste `setup.sh` into "Show advanced options > Management > cloud-init script"); reserve the public IP; open ports 80 and 443 in the subnet's security list; upgrade to Pay As You Go and set a $1 budget alert; claim the name at duckdns.org and enter the IP; then tell the assistant the IP and the name.
+- [ ] **Step 1: Write `docs/ORACLE_SETUP.md`**: numbered clicks for the owner, in this order: sign up (international credit card, Mumbai or Hyderabad home region); create the instance (Ubuntu, shape VM.Standard.A1.Flex 2 OCPU 12 GB, or if "out of capacity" VM.Standard.E2.1.Micro; assign a public IPv4; paste `setup.sh` into "Show advanced options > Management > cloud-init script"); reserve the public IP; open ports 80 and 443 in the subnet's security list; never upgrade the account (an account that is not upgraded cannot be billed; amended 2026-12-01 at the owner's request, no Pay As You Go and no budget); claim the name at duckdns.org and enter the IP; then tell the assistant the IP and the name.
 - [ ] **Step 2: Check consistency:** `grep -c "coopoly.duckdns.org" deploy/oracle/setup.sh docs/ORACLE_SETUP.md` is at least 1 in each; the script's size is under 32768 bytes (`wc -c`).
 - [ ] **Step 3: Commit** `docs: Oracle setup guide`.
 

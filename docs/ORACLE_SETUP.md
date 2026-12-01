@@ -3,8 +3,13 @@
 A real always-on server, free, with the game on a nicer address
 (`https://coopoly.duckdns.org`). It takes about 30 minutes, most of it waiting.
 You need an international **credit card** (not RuPay, a debit card, a prepaid or a
-virtual card) and a phone for the sign-up code. The card is only for
-verification; nothing is charged while you stay inside the free limits.
+virtual card) and a phone for the sign-up code.
+
+**About money:** you will never upgrade the account (step 6), and an account that
+is not upgraded cannot be billed: Oracle has no way to charge it. The one thing
+this guide cannot remove is Oracle's own check of the card at sign-up, a small
+temporary hold that Oracle says it releases. If even that is not acceptable, do not
+sign up; the free Render server keeps working.
 
 Order matters: the name is chosen **before** the server is created, because the
 setup script carries it.
@@ -67,16 +72,20 @@ certificates can take longer to appear.
 On https://www.duckdns.org put the public IP address in the **current ip** box of
 your domain and press **update ip**.
 
-## 6. Stay free: upgrade and set an alert
+## 6. Never upgrade
 
-Oracle can take back idle free servers; accounts upgraded to Pay As You Go are not
-affected, and you pay nothing while you use only the free resources.
+This is what keeps it at exactly $0. A free account cannot be billed, but an
+upgraded ("Pay As You Go") one can.
 
-1. Console > **Billing and cost management** > **Upgrade and manage payment** >
-   **Upgrade to Pay As You Go**. A temporary hold on the card is normal and is
-   released.
-2. **Billing and cost management** > **Budgets** > **Create budget**: amount `1`,
-   alert at 100% of actual spend, your email.
+- Oracle will show banners and send emails offering to **Upgrade**. Ignore them.
+- Create only what step 3 says, with the shapes and settings marked **Always
+  Free-eligible**. Do not add a load balancer, extra storage, a reserved IP, a
+  database or anything else; you do not need them.
+- The $300 trial credit at sign-up lasts 30 days. When it ends nothing is charged;
+  the account simply keeps the Always Free resources.
+- Oracle can take back a free server that sits idle for 7 days. The setup script
+  handles that: for 10 minutes of every hour it runs the CPU at the lowest
+  priority (the game always goes first), so the server never looks idle.
 
 ## 7. Tell the assistant
 

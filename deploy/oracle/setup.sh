@@ -188,6 +188,46 @@ UPDATER
   run chmod +x /usr/local/bin/monodeal-update
 }
 
+# The account is never upgraded, so nothing here can ever be billed. The price of
+# that is Oracle's rule that an Always Free server which looks idle for 7 days
+# (CPU under 20% at the 95th percentile) may be reclaimed. So for 10 minutes of
+# every hour the server uses all its CPU at the lowest priority: the game always
+# goes first, and the CPU is only spent when nobody else wants it.
+keepalive_service() {
+  cat <<'UNIT'
+[Unit]
+Description=Keep this Always Free server from looking idle
+
+[Service]
+Type=oneshot
+Nice=19
+CPUSchedulingPolicy=idle
+ExecStart=/bin/sh -c 'n=$(nproc); i=0; while [ "$i" -lt "$n" ]; do timeout 600 sh -c "while :; do :; done" & i=$((i+1)); done; wait'
+UNIT
+}
+
+keepalive_timer() {
+  cat <<'UNIT'
+[Unit]
+Description=Ten busy minutes in every hour so Oracle does not reclaim the server
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=50min
+
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+install_keepalive() {
+  step "keep-busy timer (stops Oracle reclaiming an idle free server)"
+  keepalive_service | put_file /etc/systemd/system/monodeal-keepalive.service
+  keepalive_timer | put_file /etc/systemd/system/monodeal-keepalive.timer
+  run systemctl daemon-reload
+  run systemctl enable --now monodeal-keepalive.timer
+}
+
 first_boot() {
   apt update
   add_swap
@@ -195,6 +235,7 @@ first_boot() {
   install_docker
   build_and_run "$SOURCE_REF"
   install_updater
+  install_keepalive
   step "public address"
   local ip
   if ! ip="$(public_ip)"; then

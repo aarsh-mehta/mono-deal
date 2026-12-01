@@ -85,6 +85,18 @@ before "the build comes before the container"    'docker build'                '
 before "the container is up before Caddy"        'docker run'                  'systemctl enable --now caddy'
 before "the old container is removed first"      'docker rm -f monodeal'       'docker run'
 
+# No upgrade, so no bill is possible; the server keeps itself from looking idle instead.
+has "main installs the keep-busy service"        'write /etc/systemd/system/monodeal-keepalive.service'
+has "main installs the keep-busy timer"          'write /etc/systemd/system/monodeal-keepalive.timer'
+has "main starts the keep-busy timer"            'systemctl enable --now monodeal-keepalive.timer'
+SVC="$(keepalive_service)"
+grep -q '^Nice=19$' <<<"$SVC" && pass "keep-busy runs at the lowest priority" || fail "keep-busy runs at the lowest priority"
+grep -q '^CPUSchedulingPolicy=idle$' <<<"$SVC" && pass "keep-busy only uses CPU nobody else wants" || fail "keep-busy only uses CPU nobody else wants"
+grep -q 'timeout 600' <<<"$SVC" && pass "keep-busy stops after 10 minutes" || fail "keep-busy stops after 10 minutes"
+TMR="$(keepalive_timer)"
+grep -q '^OnUnitInactiveSec=50min$' <<<"$TMR" && pass "keep-busy runs 10 minutes in every hour" || fail "keep-busy runs 10 minutes in every hour"
+grep -q '^WantedBy=timers.target$' <<<"$TMR" && pass "keep-busy timer starts at boot" || fail "keep-busy timer starts at boot"
+
 # Fix pass (review): apt must wait for the first-boot apt lock, and refresh its lists first.
 NOLOCK="$(grep -E '^\+ .*apt-get' <<<"$OUT" | grep -vc 'DPkg::Lock::Timeout=600')"
 expect_eq "every apt-get waits for the apt lock" "$NOLOCK" "0"

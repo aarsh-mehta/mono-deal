@@ -1,6 +1,6 @@
 # Hosting the game on Oracle Cloud's Always Free tier
 
-Status: proposed, waiting for the owner's approval. Date: 2026-12-01.
+Status: approved by the owner on 2026-12-01. Amended the same day: a nicer DuckDNS name (default `coopoly.duckdns.org`), and no account upgrade (see "No upgrade").
 
 ## Intent
 
@@ -13,7 +13,7 @@ they will put on file for verification only.
 ## Goals
 
 - Always on: no sleep, no scheduled stops, no cold start.
-- Costs nothing, for as long as it can be kept so.
+- Costs nothing, ever, even by mistake (the owner's hard requirement, 2026-12-01).
 - Real CPU, so bots think at full strength.
 - Rooms survive a restart of the server.
 - One address serves the website, `/api`, `/ws` and `/health` (the repository's
@@ -37,8 +37,7 @@ they will put on file for verification only.
   session checks the result over HTTPS.
 - Free A1 (ARM) machines are often out of capacity; the free AMD micro machine
   (1 GB) is the fallback and is enough for the server.
-- Idle Always Free machines can be reclaimed by Oracle. The server is idle most
-  of the day.
+- Idle Always Free machines can be reclaimed by Oracle (see "No upgrade").
 
 ## Approaches considered
 
@@ -54,11 +53,18 @@ they will put on file for verification only.
 
 ## Design (approach 1)
 
-The owner does three things: create the Oracle account; create one instance
-(Ubuntu, the free shape, a reserved public IP, ports 80 and 443 open) pasting
-the script this session writes into "cloud-init"; upgrade the account to
-Pay As You Go (still $0 inside the free limits, and not subject to idle
-reclaim), with a budget alert at $1.
+The owner does three things: create the Oracle account and claim a DuckDNS name;
+create one instance (Ubuntu, the free shape, a public IP, ports 80 and 443 open)
+pasting the script this session writes into "cloud-init"; and **never upgrade the
+account**.
+
+**No upgrade.** The first design upgraded to Pay As You Go so Oracle could not
+reclaim an idle free server. The owner will not risk any charge, and only an
+upgraded account can be billed, so the account stays free. The price is Oracle's
+idle rule (CPU under 20% at the 95th percentile for 7 days may be reclaimed), met
+by a systemd timer that runs the CPU at the lowest priority (`Nice=19`, scheduling
+policy idle) for 10 minutes of every hour. The one unavoidable item is Oracle's
+temporary card hold at sign-up; if that is unacceptable, stay on Render.
 
 The script, run once at first boot:
 
