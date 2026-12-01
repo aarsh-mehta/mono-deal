@@ -89,6 +89,15 @@ site, `/api`, `/ws`, `/health`) and Vercel is not needed.
 - It has a small share of a CPU, so bots think a little slower; their time limit
   is fixed, so they play a little less deeply rather than stalling.
 
+## Oracle Cloud (free, always on, no limits)
+
+A real VM on Oracle's Always Free tier, with the whole game in one container
+behind Caddy for HTTPS on a free DuckDNS name. Needs a credit card for
+verification only. Step by step for the owner: `docs/ORACLE_SETUP.md`. The VM sets
+itself up from one script, `deploy/oracle/setup.sh`, pasted into the instance's
+cloud-init; its checks run with `bash deploy/oracle/test-setup.sh`. After it is up,
+`node scripts/check-live.cjs https://<address>` plays a bot game over `wss` on it.
+
 ## Checks after a deploy
 
 - `https://monodeal-game.fly.dev/health` returns `{"status":"ok",...}`.
