@@ -1,7 +1,7 @@
 // Chrome — TopBar, PlayerCrest, TurnPill, OpponentSeat, OpponentRail.
 // Decorative chrome that sits over the felt surface.
 
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 import { Settings, Hourglass, Eye } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { GoldStar } from "../../ui/GoldStar";
@@ -77,6 +77,10 @@ export function TopBar({
   const { t } = useI18n();
   const [confirmResign, setConfirmResign] = useState(false);
   const setChatSlot = useChatSlot((s) => s.setSlot);
+  const chatSlotRef = useCallback(
+    (el: HTMLElement | null) => setChatSlot(el, "bar"),
+    [setChatSlot],
+  );
 
   return (
     <div
@@ -186,7 +190,7 @@ export function TopBar({
         )}
         {/* The chat button renders here (see ChatDock), so it takes no room
             from the board, bank or hand. Empty, it takes no space at all. */}
-        <div ref={setChatSlot} style={{ display: "contents" }} />
+        <div ref={chatSlotRef} style={{ display: "contents" }} />
         <IconButton title={t.game.settings} onClick={onSettings}>
           <Settings size={14} />
         </IconButton>

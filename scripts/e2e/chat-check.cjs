@@ -130,6 +130,14 @@ async function checkInTopBar(page, label) {
   check(result.ok, `${label}: the chat button sits in the top bar`, result.why);
 }
 
+/** In the waiting room the button sits in the top row on the same line as the Rules button, so it never covers the form. */
+async function checkInTopRow(page, label) {
+  const box = await button(page).boundingBox();
+  const rules = await page.getByRole('button', { name: /rules/i }).first().boundingBox();
+  const ok = !!box && !!rules && Math.abs(box.y + box.height / 2 - (rules.y + rules.height / 2)) <= 6;
+  check(ok, `${label}: the chat button sits in the top row beside Rules`, box && rules ? `chat y ${Math.round(box.y)}, rules y ${Math.round(rules.y)}` : 'no box');
+}
+
 async function startFromWaitingRoom(page) {
   await page.getByRole('button', { name: /start game/i }).click();
   await page.waitForFunction(() => document.querySelector('[data-fan-hand]'), null, { timeout: 20000 });
@@ -179,6 +187,7 @@ async function scenarioWaitingRoom(browser) {
   await page.reload();
   await button(page).waitFor({ timeout: 15000 });
   await overlapAndPanel(page, 'waiting room (desktop)', DESKTOP);
+  await checkInTopRow(page, 'waiting room (desktop)');
   await openPanel(page);
   check(await shows(page, 'hello Tester'), 'a reload brings the history back');
 
@@ -268,6 +277,7 @@ async function scenarioPhoneWaitingRoom(browser) {
   const page = await openGame(browser, staged, PHONE_VIEWPORT, { ...PHONE_OPTIONS, route: 'room' });
   await button(page).waitFor({ timeout: 10000 });
   await overlapAndPanel(page, 'waiting room (phone)', PHONE_VIEWPORT);
+  await checkInTopRow(page, 'waiting room (phone)');
   await page.context().close();
 }
 

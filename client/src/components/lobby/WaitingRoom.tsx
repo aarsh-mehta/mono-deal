@@ -3,7 +3,7 @@
 // host controls. Settings panel on the right at desktop, stacked
 // below at compact widths. Footer shows the share-code line.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, ArrowLeft, Globe } from "lucide-react";
 import type { ClientGameState } from "../../types/game";
@@ -21,6 +21,7 @@ import { useGameStore } from "../../hooks/useGameStore";
 import { getTheme } from "../../theme/colors";
 import { useLayout } from "../../hooks/useLayout";
 import { useViewportHeight } from "../../hooks/useViewportHeight";
+import { useChatSlot } from "../../hooks/useChatSlot";
 import { PrimaryButton, SecondaryButton } from "../ui/Button";
 
 interface WaitingRoomProps {
@@ -97,6 +98,11 @@ export function WaitingRoom({
   const [nameDraft, setNameDraft] = useState(me?.name ?? "");
   const hostId = hostOf(gameState.players)?.id;
   const isHost = hostId === playerId;
+  const setChatSlot = useChatSlot((s) => s.setSlot);
+  const chatSlotRef = useCallback(
+    (el: HTMLElement | null) => setChatSlot(el, "lobby"),
+    [setChatSlot],
+  );
   const canStart = gameState.players.length >= 2;
   const rowsH = gameState.players.length * PLAYER_ROW_H;
   const spare = viewportH - padTop - padBottom - CARD_FIXED_H;
@@ -115,16 +121,18 @@ export function WaitingRoom({
           : `${padTop}px 24px ${padBottom}px`,
       }}
     >
-      {/* Top-right music — shared chrome with the home lobby. */}
-      {musicControls && (
-        <div className="fixed top-4-below-notice right-4 z-50 flex items-center gap-2">
+      {/* Top-right: the chat button (it renders into the slot, see ChatDock), then
+          the music controls, shared chrome with the home lobby. */}
+      <div className="fixed top-4-below-notice right-4 z-50 flex items-center gap-2">
+        <div ref={chatSlotRef} style={{ display: "contents" }} />
+        {musicControls && (
           <MusicControls
             isPlaying={musicControls.isPlaying}
             onToggle={musicControls.onToggle}
             onNext={musicControls.onNext}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Top-left rules pill — shared component matches the home lobby. */}
       <div className="fixed top-4-below-notice left-4 z-50">

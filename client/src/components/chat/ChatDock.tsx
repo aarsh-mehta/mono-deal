@@ -29,6 +29,7 @@ export function ChatDock({ onSend }: { onSend: (text: string) => void }) {
   const myPlayerId = useGameStore((s) => s.playerId);
   const compact = useLayout() === "compact";
   const slot = useChatSlot((s) => s.slot);
+  const slotKind = useChatSlot((s) => s.kind);
 
   const button = (
       <button
@@ -38,7 +39,25 @@ export function ChatDock({ onSend }: { onSend: (text: string) => void }) {
         title={t.chat.title}
         onClick={() => setOpen(!open)}
         style={
-          slot
+          slot && slotKind === "lobby"
+            ? {
+                // Same glass as the Rules and music buttons beside it.
+                position: "relative",
+                height: 34,
+                padding: "0 9px",
+                flexShrink: 0,
+                borderRadius: 10,
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.08)",
+                color: "rgba(245,234,208,0.78)",
+                backdropFilter: "blur(8px)",
+                WebkitBackdropFilter: "blur(8px)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06), 0 1px 0 rgba(0,0,0,0.4)",
+                display: "inline-flex",
+                alignItems: "center",
+                cursor: "pointer",
+              }
+            : slot
             ? {
                 position: "relative",
                 width: BAR_SIZE,
