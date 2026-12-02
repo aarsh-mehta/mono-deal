@@ -9,6 +9,10 @@ DOMAIN="${DOMAIN:-coopoly.duckdns.org}"            # the DuckDNS name the owner 
 REPO="${REPO:-aarsh-mehta/mono-deal}"              # public GitHub repository
 SOURCE_REF="${SOURCE_REF:-claude/ecstatic-bell-swhzba}" # branch, tag or commit to run
 
+# Where the update state is kept, and where the latest commit is looked up (the
+# tests point LS_REMOTE_URL at a local repository).
+STATE_DIR="${STATE_DIR:-/var/lib/monodeal}"
+
 # Where the VM's public address is looked up (overridden by the tests). Oracle's
 # instance metadata rarely carries the public address, so the public lookups,
 # tried in turn, are what normally answer.
@@ -29,6 +33,32 @@ valid_ipv4() {
 sslip_host() {
   valid_ipv4 "${1:-}" || return 1
   echo "${1//./-}.sslip.io"
+}
+
+# remote_sha <ref>: the commit a branch or tag points at on GitHub; a full commit
+# id passes through. Fails when it cannot be found (offline, no such branch).
+remote_sha() {
+  local ref="$1" out
+  if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "$ref"
+    return 0
+  fi
+  out="$(git ls-remote "${LS_REMOTE_URL:-https://github.com/${REPO}.git}" "refs/heads/${ref}" "refs/tags/${ref}" 2>/dev/null | head -n 1 | cut -f1)"
+  [[ "$out" =~ ^[0-9a-f]{40}$ ]] || return 1
+  echo "$out"
+}
+
+# update_decision <latest> <deployed> <last-attempted> <attempt-time> <now>:
+# `build`, or `skip` when that commit is already running or failed under 6 hours ago.
+update_decision() {
+  local latest="$1" deployed="$2" attempted="$3" attempt_at="${4:-0}" now="$5"
+  if [[ "$latest" == "$deployed" ]]; then
+    echo skip
+  elif [[ -n "$attempted" && "$latest" == "$attempted" && $((now - attempt_at)) -lt 21600 ]]; then
+    echo skip
+  else
+    echo build
+  fi
 }
 
 # The first publicIp in Oracle's vnics metadata, or nothing.
@@ -146,13 +176,15 @@ install_docker() {
 
 # build_and_run <ref>: the repository's Dockerfile at <ref>, started as `monodeal`.
 build_and_run() {
-  local ref="$1"
+  local ref="$1" sha
+  sha="$(remote_sha "$ref" 2>/dev/null || true)"
   step "build ${REPO}@${ref} and start it"
   run docker build -t monodeal "https://github.com/${REPO}.git#${ref}"
   if [[ -n "${DRY_RUN:-}" ]] || docker inspect monodeal >/dev/null 2>&1; then
     run docker rm -f monodeal
   fi
   run docker run -d --name monodeal --restart unless-stopped \
+    --oom-score-adj -500 \
     -e PORT=3000 \
     -e ROOM_SNAPSHOT_PATH=/data/rooms.json \
     -e NOTICE_PATH=/data/notice.json \
@@ -161,6 +193,27 @@ build_and_run() {
     -v monodeal-data:/data \
     -p 127.0.0.1:3000:3000 \
     monodeal
+  # Each rebuild leaves the previous image behind; keep the disk from filling.
+  run docker image prune -f
+  [[ -z "$sha" ]] || record_deployed "$sha"
+}
+
+# state_write <name> <value>: a small file under STATE_DIR (printed in a dry run).
+state_write() {
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    echo "+ write ${STATE_DIR}/$1: $2"
+  else
+    mkdir -p "$STATE_DIR"
+    echo "$2" >"${STATE_DIR}/$1"
+  fi
+}
+
+record_deployed() {
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    echo "+ record deployed sha $1"
+  else
+    state_write deployed-sha "$1"
+  fi
 }
 
 install_caddy() {
@@ -228,6 +281,83 @@ install_keepalive() {
   run systemctl enable --now monodeal-keepalive.timer
 }
 
+# --- keeping the game on the latest commit of its branch --------------------------
+# Every 15 minutes a timer asks GitHub for the branch's latest commit and, when it
+# differs from the one running, rebuilds and restarts. The old container keeps
+# playing until the new image is built. Anyone who can push to the branch can
+# therefore deploy to this server.
+
+autoupdate_service() {
+  cat <<'UNIT'
+[Unit]
+Description=Rebuild the game when its branch has a new commit
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=3h
+ExecStart=/bin/bash /opt/monodeal/setup.sh autoupdate-check
+UNIT
+}
+
+autoupdate_timer() {
+  cat <<'UNIT'
+[Unit]
+Description=Look for a new commit of the game every 15 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=15min
+
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+install_autoupdate() {
+  step "auto-update (rebuild when the branch has a new commit)"
+  autoupdate_service | put_file /etc/systemd/system/monodeal-autoupdate.service
+  autoupdate_timer | put_file /etc/systemd/system/monodeal-autoupdate.timer
+  run systemctl daemon-reload
+  run systemctl enable --now monodeal-autoupdate.timer
+}
+
+# One check: compare the branch's latest commit with the one running, build if new.
+autoupdate_check() {
+  local latest deployed attempted attempt_at now
+  if ! latest="$(remote_sha "$SOURCE_REF")"; then
+    echo "autoupdate: cannot read ${REPO}@${SOURCE_REF} right now; skipping"
+    return 0
+  fi
+  deployed="$(cat "${STATE_DIR}/deployed-sha" 2>/dev/null || true)"
+  attempted="$(cat "${STATE_DIR}/attempt-sha" 2>/dev/null || true)"
+  attempt_at="$(cat "${STATE_DIR}/attempt-time" 2>/dev/null || echo 0)"
+  now="$(date +%s)"
+  if [[ "$(update_decision "$latest" "$deployed" "$attempted" "$attempt_at" "$now")" == skip ]]; then
+    echo "autoupdate: up to date (${latest:0:7}), or that commit failed recently; nothing to do"
+    return 0
+  fi
+  if [[ -z "${DRY_RUN:-}" ]]; then
+    mkdir -p "$STATE_DIR"
+    exec 9>/var/lock/monodeal-update.lock
+    flock -n 9 || { echo "autoupdate: another update is running"; return 0; }
+  fi
+  echo "autoupdate: ${deployed:0:7} -> ${latest:0:7}"
+  state_write attempt-sha "$latest"
+  state_write attempt-time "$now"
+  build_and_run "$SOURCE_REF"
+}
+
+# `sudo bash /opt/monodeal/setup.sh autoupdate-install` on a server that is already running.
+autoupdate_install() {
+  run mkdir -p "$STATE_DIR"
+  install_autoupdate
+  run systemctl start --no-block monodeal-autoupdate.service
+}
+
 first_boot() {
   apt update
   add_swap
@@ -236,6 +366,7 @@ first_boot() {
   build_and_run "$SOURCE_REF"
   install_updater
   install_keepalive
+  install_autoupdate
   step "public address"
   local ip
   if ! ip="$(public_ip)"; then
@@ -262,6 +393,8 @@ main() {
   fi
   case "${1:-}" in
     update) build_and_run "${2:-$SOURCE_REF}" ;;
+    autoupdate-install) autoupdate_install ;;
+    autoupdate-check) autoupdate_check ;;
     *) first_boot ;;
   esac
 }

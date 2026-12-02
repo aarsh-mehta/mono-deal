@@ -103,9 +103,21 @@ hour to clear by itself.
 
 ## Updating the game later
 
-The server rebuilds from the repository on request: log in with the key you
-downloaded in step 3 (`ssh -i <key> ubuntu@<public-ip>`) and run
-`sudo monodeal-update` (the branch set in the script) or
+New servers update themselves: every 15 minutes a timer asks GitHub for the latest
+commit of the branch and, when it is new, rebuilds the game and swaps it in. The
+old game keeps running during the build (on the micro machine that takes 20 to 40
+minutes). Anyone who can push to that branch therefore deploys to this server.
+
+A server created before this existed needs one command, once. Log in
+(`ssh -i <key> ubuntu@<public-ip>`) and run:
+
+```bash
+sudo curl -fsSL https://raw.githubusercontent.com/aarsh-mehta/mono-deal/claude/ecstatic-bell-swhzba/deploy/oracle/setup.sh -o /opt/monodeal/setup.sh && sudo bash /opt/monodeal/setup.sh autoupdate-install
+```
+
+It installs the timer and starts a first check straight away, which also deploys
+whatever is newest. (GitHub can serve a copy up to 5 minutes old right after a
+push.) To update by hand instead, run `sudo monodeal-update`, or
 `sudo monodeal-update <branch-or-commit>`. The assistant cannot log in to the
 server for you.
 

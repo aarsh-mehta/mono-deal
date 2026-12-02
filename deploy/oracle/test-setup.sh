@@ -49,8 +49,47 @@ echo '192.0.2.44' >"$TMP/second.txt"
 expect_eq "public_ip tries the next lookup when the first is down" "$(METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/none file://$TMP/second.txt" public_ip)" "192.0.2.44"
 expect_fail "public_ip fails when nothing answers" env METADATA_URL="file://$TMP/none" FALLBACK_IP_URLS="file://$TMP/none" IP_RETRY_SLEEP=0 bash -c 'source "$0"; public_ip' "$HERE/setup.sh"
 
+# --- a local stand-in for GitHub: a repo with the two branches the checks use ---
+FIX="$TMP/fixture.git"
+git init -q --bare "$FIX"
+WORK="$TMP/work"
+git init -q "$WORK"
+git -C "$WORK" -c user.email=t@t -c user.name=t commit -q --allow-empty -m one
+SHA_ONE="$(git -C "$WORK" rev-parse HEAD)"
+git -C "$WORK" branch -q -M claude/ecstatic-bell-swhzba
+git -C "$WORK" -c user.email=t@t -c user.name=t commit -q --allow-empty -m two
+SHA_TWO="$(git -C "$WORK" rev-parse HEAD)"
+git -C "$WORK" branch -q claude/other "$SHA_ONE"
+git -C "$WORK" push -q "$FIX" claude/ecstatic-bell-swhzba claude/other 2>/dev/null
+export LS_REMOTE_URL="file://$FIX"
+
+# --- remote_sha -------------------------------------------------------------
+expect_eq "remote_sha finds a branch tip" "$(remote_sha claude/ecstatic-bell-swhzba)" "$SHA_TWO"
+expect_eq "remote_sha finds another branch" "$(remote_sha claude/other)" "$SHA_ONE"
+expect_eq "remote_sha passes a full commit through" "$(remote_sha "$SHA_ONE")" "$SHA_ONE"
+expect_fail "remote_sha fails for a branch that does not exist" remote_sha no-such-branch
+
+# --- update_decision: build, or skip -----------------------------------------
+NOW=1000000
+expect_eq "a new commit is built"                      "$(update_decision aaa bbb "" 0 $NOW)" "build"
+expect_eq "the deployed commit is left alone"          "$(update_decision aaa aaa "" 0 $NOW)" "skip"
+expect_eq "a commit that just failed waits"            "$(update_decision aaa bbb aaa $((NOW - 3600)) $NOW)" "skip"
+expect_eq "a commit that failed long ago is tried again" "$(update_decision aaa bbb aaa $((NOW - 7 * 3600)) $NOW)" "build"
+expect_eq "a newer commit is built despite an older failure" "$(update_decision ccc bbb aaa $((NOW - 3600)) $NOW)" "build"
+
+# --- the auto-update units -----------------------------------------------------
+ASVC="$(autoupdate_service)"
+grep -q '^ExecStart=/bin/bash /opt/monodeal/setup.sh autoupdate-check$' <<<"$ASVC" && pass "auto-update service runs the check" || fail "auto-update service runs the check"
+grep -q '^Nice=15$' <<<"$ASVC" && pass "auto-update builds at low priority" || fail "auto-update builds at low priority"
+grep -q '^IOSchedulingClass=idle$' <<<"$ASVC" && pass "auto-update builds with idle disk priority" || fail "auto-update builds with idle disk priority"
+ATMR="$(autoupdate_timer)"
+grep -q '^OnUnitInactiveSec=15min$' <<<"$ATMR" && pass "auto-update checks every 15 minutes" || fail "auto-update checks every 15 minutes"
+grep -q '^WantedBy=timers.target$' <<<"$ATMR" && pass "auto-update timer starts at boot" || fail "auto-update timer starts at boot"
+
 # --- main (dry run: commands are printed, not run) ---------------------------
 export DRY_RUN=1
+export STATE_DIR="$TMP/state"
+mkdir -p "$STATE_DIR"
 export METADATA_URL="file://$TMP/vnics.json"
 OUT="$(main 2>&1)"
 
@@ -84,6 +123,32 @@ before "firewall rules are saved after they are added" 'dport 443'             '
 before "the build comes before the container"    'docker build'                'docker run'
 before "the container is up before Caddy"        'docker run'                  'systemctl enable --now caddy'
 before "the old container is removed first"      'docker rm -f monodeal'       'docker run'
+
+has "the game container is the last one the kernel kills"  '--oom-score-adj -500'
+before "old images are removed after the new container starts" 'docker run' 'docker image prune -f'
+has "main records which commit it built"         "record deployed sha $SHA_TWO"
+has "first boot installs the auto-update service" 'write /etc/systemd/system/monodeal-autoupdate.service'
+has "first boot installs the auto-update timer"   'write /etc/systemd/system/monodeal-autoupdate.timer'
+has "first boot starts the auto-update timer"     'systemctl enable --now monodeal-autoupdate.timer'
+
+# Installing the auto-updater on a server that already runs (the owner pastes one command).
+INST="$(main autoupdate-install 2>&1)"
+grep -q 'write /etc/systemd/system/monodeal-autoupdate.timer' <<<"$INST" && pass "autoupdate-install writes the timer" || fail "autoupdate-install writes the timer"
+grep -q 'systemctl enable --now monodeal-autoupdate.timer' <<<"$INST" && pass "autoupdate-install starts the timer" || fail "autoupdate-install starts the timer"
+grep -q 'systemctl start --no-block monodeal-autoupdate.service' <<<"$INST" && pass "autoupdate-install checks for a new commit at once" || fail "autoupdate-install checks for a new commit at once"
+grep -qE 'docker build|swapon|iptables|caddy' <<<"$INST" && fail "autoupdate-install touches nothing else" || pass "autoupdate-install touches nothing else"
+
+# The check itself: nothing deployed yet means build; the deployed commit means leave it.
+rm -f "$STATE_DIR"/*
+CHK="$(main autoupdate-check 2>&1)"
+grep -q "docker build -t monodeal https://github.com/aarsh-mehta/mono-deal.git#claude/ecstatic-bell-swhzba" <<<"$CHK" && pass "autoupdate-check builds when nothing is recorded" || fail "autoupdate-check builds when nothing is recorded"
+echo "$SHA_TWO" >"$STATE_DIR/deployed-sha"
+CHK2="$(main autoupdate-check 2>&1)"
+grep -q 'docker build' <<<"$CHK2" && fail "autoupdate-check leaves an up-to-date server alone" || pass "autoupdate-check leaves an up-to-date server alone"
+grep -q 'up to date' <<<"$CHK2" && pass "autoupdate-check says it is up to date" || fail "autoupdate-check says it is up to date"
+NONET="$(LS_REMOTE_URL="file://$TMP/nowhere" main autoupdate-check 2>&1)"; NONET_CODE=$?
+[[ $NONET_CODE -eq 0 ]] && pass "autoupdate-check survives GitHub being unreachable" || fail "autoupdate-check survives GitHub being unreachable"
+grep -q 'docker build' <<<"$NONET" && fail "autoupdate-check does not build when GitHub is unreachable" || pass "autoupdate-check does not build when GitHub is unreachable"
 
 # No upgrade, so no bill is possible; the server keeps itself from looking idle instead.
 has "main installs the keep-busy service"        'write /etc/systemd/system/monodeal-keepalive.service'
