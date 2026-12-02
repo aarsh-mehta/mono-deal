@@ -91,6 +91,8 @@ site, `/api`, `/ws`, `/health`) and Vercel is not needed.
 
 ## Oracle Cloud (free, always on, no limits)
 
+**Live since 2026-12-02: https://monodeal.duckdns.org** (a `VM.Standard.E2.1.Micro` in Mumbai, 92.4.94.23; the ARM shape had no capacity). `node scripts/check-live.cjs https://monodeal.duckdns.org` passes all four steps.
+
 A real VM on Oracle's Always Free tier, with the whole game in one container
 behind Caddy for HTTPS on a free DuckDNS name. Needs a credit card for
 verification only, and the account must never be upgraded (an account that is not
