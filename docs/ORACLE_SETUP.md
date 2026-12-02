@@ -40,8 +40,8 @@ setup script carries it.
    - If creating it fails with **"Out of capacity"** (common; Mumbai and Hyderabad
      have a single availability domain, so there is nothing to switch to): first
      try **1 OCPU and 6 GB**, which often succeeds when 2 OCPU does not. If that
-     also fails, do not wait: create `VM.Standard.E2.1.Micro` instead (**Specialty
-     and previous generation**; also Always Free, always on, 1 GB, a small slice of
+     also fails, do not wait: create `VM.Standard.E2.1.Micro` instead (open the **AMD** tab,
+     or **Specialty and previous generation** if it is not there; also Always Free, always on, 1 GB, a small slice of
      a CPU, so bots think a little slower). The setup script works on it unchanged;
      the first build takes longer (up to about an hour). Try the ARM shape again
      now and then (early morning is often better). When it works, create that
