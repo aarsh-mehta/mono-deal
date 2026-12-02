@@ -37,10 +37,15 @@ setup script carries it.
    - Image: **Change image** > **Canonical Ubuntu 22.04**.
    - Shape: **Change shape** > **Ampere** > `VM.Standard.A1.Flex`, **2 OCPU** and
      **12 GB** memory (it is marked "Always Free-eligible").
-   - If creating it fails with **"Out of capacity"**, try again in a few minutes,
-     pick another availability domain, or use **Specialty and previous
-     generation** > `VM.Standard.E2.1.Micro` (also Always Free; 1 GB is enough for
-     this game).
+   - If creating it fails with **"Out of capacity"** (common; Mumbai and Hyderabad
+     have a single availability domain, so there is nothing to switch to): first
+     try **1 OCPU and 6 GB**, which often succeeds when 2 OCPU does not. If that
+     also fails, do not wait: create `VM.Standard.E2.1.Micro` instead (**Specialty
+     and previous generation**; also Always Free, always on, 1 GB, a small slice of
+     a CPU, so bots think a little slower). The setup script works on it unchanged;
+     the first build takes longer (up to about an hour). Try the ARM shape again
+     now and then (early morning is often better). When it works, create that
+     server with the same script, point DuckDNS at its IP, and delete the micro.
 4. **Networking**: keep the defaults (a new virtual cloud network with a public
    subnet) and make sure **Automatically assign public IPv4 address** is on.
 5. **Add SSH keys**: choose **Generate a key pair for me** and download both
