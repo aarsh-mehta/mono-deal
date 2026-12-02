@@ -210,6 +210,9 @@ export interface HandRenderItem {
   id: string;
   /** Pre-rendered card element (caller controls width/orientation/disabled). */
   node: React.ReactNode;
+  /** Shown in place of `node` while the card is peeked: a larger render, so its
+   *  full face (rent table and all) can be read. Desktop hover fan only. */
+  peekNode?: React.ReactNode;
   /** Whether this card is legal to play this turn. Drives illegal styling AND blocks drag/click. */
   legal?: boolean;
   /** Whether this card can be dragged. */
@@ -331,7 +334,9 @@ export function HoverFanHand({
 
           if (hovered != null) {
             if (i === hovered) {
-              y -= cardLift;
+              // A card that opens to a larger face grows upward from the rail's
+              // bottom instead of lifting too, so it does not cover the turn row.
+              y -= item.peekNode ? 0 : cardLift;
               extraTilt = -tilt;
               z = 100;
             } else {
@@ -375,7 +380,7 @@ export function HoverFanHand({
                   cursor: item.onClick || item.draggable ? "pointer" : "default",
                 }}
               >
-                {item.node}
+                {i === hovered && item.peekNode ? item.peekNode : item.node}
               </div>
             </motion.div>
           );
