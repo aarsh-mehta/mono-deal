@@ -1,3 +1,9 @@
+> **Retired 2026-12-02.** The game now runs only on Oracle Cloud at
+> https://monodeal.duckdns.org (see "Oracle Cloud" below and `docs/ORACLE_SETUP.md`).
+> The Vercel projects, the Fly app and the Render service described in the older
+> sections were deleted at the owner's request; those sections remain as history
+> and as a way to recreate them.
+
 # Deploying: website on Vercel, game server on Fly.io
 
 The site is a static React build, but the game is not static: rooms live in the
