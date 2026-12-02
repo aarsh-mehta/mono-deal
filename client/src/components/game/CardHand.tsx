@@ -77,10 +77,6 @@ export function CardHand({
   const draggable = !disabled && !needsDiscard && onDragToBank !== undefined;
 
   const fanCardWidth = fanMode === "hover" ? 116 : 96;
-  // The desktop fan opens the card under the cursor to its full face (the small
-  // ones in the fan drop the rent table); 148 is past the width where it shows
-  // and still leaves the card inside the hand's own area.
-  const peekCardWidth = 148;
   const fanCardHeight = Math.round(fanCardWidth * CARD_ASPECT);
 
   const { startDrag } = usePointerCardDrag({
@@ -111,19 +107,6 @@ export function CardHand({
           />
         </div>
       ),
-      peekNode:
-        fanMode === "hover" ? (
-          <div className={card.id === shakingCardId ? "animate-shake" : undefined}>
-            <GameCard
-              card={card}
-              selected={card.id === selectedCardId}
-              disabled={disabled}
-              useSocialistTheme={useSocialistTheme}
-              width={peekCardWidth}
-              disableHover
-            />
-          </div>
-        ) : undefined,
     }));
 
     // Route a DragPeekHand touch-drop spec → the same dispatch.
